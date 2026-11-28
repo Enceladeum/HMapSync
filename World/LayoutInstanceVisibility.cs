@@ -35,6 +35,10 @@ public sealed unsafe class LayoutInstanceVisibility
     private readonly HashSet<ulong> parts = new();
     private readonly HashSet<ulong> vfx = new();
     private readonly HashSet<ulong> groups = new();
+    private readonly HashSet<ulong> boxes = new();
+    // b342: LGB entry type 57 (CollisionBox: invisible walls, a zone's end-of-world boundary). The LGB entry types and the
+    // runtime InstanceType share numbering (1 BgPart, 3 Light, 4 Vfx, 6 SharedGroup), so 57 is the box's runtime type.
+    public const InstanceType CollisionBox = (InstanceType)57;
     private readonly Dictionary<ulong, Vector4> lights = new();
     private readonly Dictionary<(ulong Group, uint Child), Vector4> groupLights = new();
 
@@ -79,6 +83,12 @@ public sealed unsafe class LayoutInstanceVisibility
                     {
                         if (!lights.ContainsKey(key)) { Vector4 cur = default; inst->GetColor(&cur); lights[key] = cur; flipped++; }
                         Vector4 black = default; inst->SetColor(&black);   // re-asserted each pass (lights re-stream)
+                        break;
+                    }
+                    case CollisionBox:
+                    {
+                        if (boxes.Add(key)) flipped++;
+                        inst->SetColliderActive(false);   // re-asserted each pass (the box may re-stream)
                         break;
                     }
                     case InstanceType.SharedGroup:
@@ -144,6 +154,8 @@ public sealed unsafe class LayoutInstanceVisibility
             Walk(InstanceType.Vfx, vfx, (key, inst) => { var g = (DrawObject*)inst->GetGraphics(); if (g != null) g->IsVisible = true; });
         if (lights.Count > 0)
             Walk(InstanceType.Light, new HashSet<ulong>(lights.Keys), (key, inst) => { var c = lights[key]; inst->SetColor(&c); });
+        if (boxes.Count > 0)
+            Walk(CollisionBox, boxes, (key, inst) => inst->SetColliderActive(true));
         if (groups.Count > 0)
             Walk(InstanceType.SharedGroup, groups, (key, inst) =>
             {
@@ -156,7 +168,7 @@ public sealed unsafe class LayoutInstanceVisibility
     /// <summary>Drop the records without touching memory (the scene is already gone).</summary>
     public void Forget()
     {
-        parts.Clear(); vfx.Clear(); groups.Clear(); lights.Clear(); groupLights.Clear();
+        parts.Clear(); vfx.Clear(); groups.Clear(); boxes.Clear(); lights.Clear(); groupLights.Clear();
     }
 
     // Children of a group: parts and VFX visibility, lights blacked/restored (colour cached per group+child).

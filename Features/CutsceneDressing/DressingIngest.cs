@@ -37,7 +37,7 @@ namespace HMSync.Features.CutsceneDressing;
 // ============================================================================
 public sealed class DressingIngest
 {
-    private const int DeriveVersion = 5;            // bump when a rule above changes, to force a re-derive (2: b273 map edits; 3: b275 lights + door; 4: b276 deck floor; 5: b277 drawn deck floor + turned cottage)
+    private const int DeriveVersion = 19;            // bump when a rule above changes, to force a re-derive (2: b273 map edits; 3: b275 lights + door; 4: b276 deck floor; 5: b277 drawn deck floor + turned cottage; 6: b330 Garlemald rebuild 900003; 7: b331 Garlemald fixes; 8: b332 n4e5 donors; 9: b333 upright + stc72; 10: b334 Alta Strata + stc32; 11: b335 smoother curve; 12: b336 re-laid road + bridge + p2 trees; 13: b337 slabs righted in place, snow trees; 14: b338 road solved from centre lines; 15: b339 grounded pylons, south rise, drops, nudges; 16: b340 rail-hugging pylons, building clashes; 17: b341 street-aware relayout, platform houses, pylon spacing; 18: b342 platform floor + walls, varied blocks; 19: b343 western platform, parapet boxes)
     private const string CacheFileName = "cutscene-dressings.ingest.json";
     private const int MinProps = 8;
     private const double DedupeJaccard = 0.7;

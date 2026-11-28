@@ -5,6 +5,13 @@ All notable changes to HMapSync (HMS) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1.0] - 2026-11-28
+
+### Added
+
+- **New map edit: Garlemald, rebuilt.** The ruined capital stands again: the rubble is gone, ruined buildings stand upright and squared to the streets, the collapsed elevated road is restored, and the upper district above the canal is opened up, walkable and lived in.
+- **Map edits can now remove invisible walls,** which is what opens up that upper district.
+
 ## [1.1.0.9] - 2026-11-27
 
 ### Security

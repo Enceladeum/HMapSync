@@ -47,6 +47,7 @@ public sealed class DressingCatalog
     private static readonly Dictionary<uint, InstanceType> HideTypes = new()
     {
         [1] = InstanceType.BgPart, [3] = InstanceType.Light, [4] = InstanceType.Vfx, [6] = InstanceType.SharedGroup,
+        [57] = LayoutInstanceVisibility.CollisionBox,   // b342: invisible walls (e.g. a zone's end-of-world boundary)
     };
 
     private readonly Dictionary<uint, Dressing> byRow = new();
