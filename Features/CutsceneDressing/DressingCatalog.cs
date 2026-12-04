@@ -12,8 +12,12 @@ using HMSync.World;
 namespace HMSync.Features.CutsceneDressing;
 
 /// <summary>One prop a cutscene places: asset path + authored world transform (rotation as Euler radians X,Y,Z).</summary>
+/// <summary>b348: a game effect (.avfx) played at a transform (Euler radians, row-vector X then Y then Z); Night = 18:00-06:00 ET only.</summary>
+public sealed record VfxCopy(string Path, Vector3 Pos, Vector3 Rot, Vector3 Scale, bool Night);
+
 /// <summary>b274: copy a live level light (layout instance key) to the same transform moved by Offset.</summary>
-public sealed record LightCopy(uint Source, Vector3 Offset, float Yaw = 0, Vector3 Pivot = default);   // b277: then turned by Yaw about Pivot
+public sealed record LightCopy(uint Source, Vector3 Offset, float Yaw = 0, Vector3 Pivot = default,   // b277: then turned by Yaw about Pivot
+    Vector3? Rot = null, float Power = 1f, bool Night = false, float Reach = 1f);   // b345: Rot (Euler) replaces the source's rotation; Power scales its intensity; Night = lit 18:00-06:00 ET only; b347: Reach scales its range
 
 public sealed record DressingProp(string Path, Vector3 Pos, Vector3 RotEuler, Vector3 Scale, string? Coll = null, bool Box = false);   // b276: Box = a box collider (Scale = half extents), no model   // b269: Coll = the model's own .pcb, if the game ships one
 
@@ -25,7 +29,8 @@ public sealed record DressingProp(string Path, Vector3 Pos, Vector3 RotEuler, Ve
 /// </summary>
 public sealed record Dressing(uint Row, string Name, string Cutb, IReadOnlyDictionary<InstanceType, HashSet<ulong>> Hides,
     IReadOnlyDictionary<string, int> HideOther, IReadOnlyList<DressingProp> Props, Vector3? Spawn, bool HidesFromCutb = false,
-    IReadOnlyList<LightCopy>? Lights = null, bool ExactHides = false)   // b278: ExactHides = no live replacement-hide scan (map edits)
+    IReadOnlyList<LightCopy>? Lights = null, bool ExactHides = false,   // b278: ExactHides = no live replacement-hide scan (map edits)
+    IReadOnlyList<VfxCopy>? Vfx = null)   // b348: game effects played at a transform (map edits)
 {
     public int HideCount => Hides.Values.Sum(s => s.Count);
 }
@@ -51,6 +56,7 @@ public sealed class DressingCatalog
     };
 
     private readonly Dictionary<uint, Dressing> byRow = new();
+    private readonly Dictionary<uint, DressingDto> dtoByRow = new();   // b350: the entries as loaded, for map-edit export
     private readonly List<LabEntry> lab = new();
 
     public int Count => byRow.Count;
@@ -116,9 +122,14 @@ public sealed class DressingCatalog
                     }
                 Vector3? spawn = d.Spawn is { Length: 3 } ? V(d.Spawn) : null;
                 if (isLab && byRow.ContainsKey(d.Row)) continue;   // curated wins
-                var lights = (d.Lights ?? new List<LightDto>()).Where(l => l.Source != 0 && l.Offset is { Length: 3 }).Select(l => new LightCopy(l.Source, V(l.Offset!), l.Yaw, l.Pivot is { Length: 3 } ? V(l.Pivot) : default)).ToList();
+                var lights = (d.Lights ?? new List<LightDto>()).Where(l => l.Source != 0 && l.Offset is { Length: 3 }).Select(l => new LightCopy(l.Source, V(l.Offset!), l.Yaw, l.Pivot is { Length: 3 } ? V(l.Pivot) : default,
+                    l.Rot is { Length: 3 } ? V(l.Rot) : null, l.Power > 0 ? l.Power : 1f, l.Night, l.Reach > 0 ? l.Reach : 1f)).ToList();
+                var vfx = (d.Vfx ?? new List<VfxDto>()).Where(v => !string.IsNullOrEmpty(v.Path) && v.Pos is { Length: 3 })
+                    .Select(v => new VfxCopy(v.Path!, V(v.Pos!), v.Rot is { Length: 3 } ? V(v.Rot) : Vector3.Zero, v.Scale is { Length: 3 } ? V(v.Scale) : Vector3.One, v.Night)).ToList();
+                dtoByRow[d.Row] = d;
                 byRow[d.Row] = new Dressing(d.Row, d.Name ?? ("cutscene " + d.Row), d.Cutb ?? "", hides,
-                    d.HideOther ?? new Dictionary<string, int>(), props, spawn, d.HidesFromCutb, lights.Count > 0 ? lights : null, d.ExactHides);
+                    d.HideOther ?? new Dictionary<string, int>(), props, spawn, d.HidesFromCutb, lights.Count > 0 ? lights : null, d.ExactHides,
+                    vfx.Count > 0 ? vfx : null);
                 if (isLab && !string.IsNullOrEmpty(d.Bg))
                     lab.Add(new LabEntry(d.Row, d.Name ?? ("cutscene " + d.Row), d.Quest ?? "", d.Bg, d.Tt, d.SetPiece));
             }
@@ -127,6 +138,19 @@ public sealed class DressingCatalog
     }
 
     public bool TryGet(uint row, out Dressing dressing) => byRow.TryGetValue(row, out dressing!);
+
+    /// <summary>b350: the entry as loaded (map-edit export).</summary>
+    public bool TryGetDto(uint row, out DressingDto dto) => dtoByRow.TryGetValue(row, out dto!);
+
+    /// <summary>b350: add or replace a user map edit (8000xx) as a map stage.</summary>
+    public void Upsert(IPluginLog log, DressingDto d)
+    {
+        byRow.Remove(d.Row); dtoByRow.Remove(d.Row); lab.RemoveAll(l => l.Row == d.Row);
+        Add(log, new FileDto { Dressings = new List<DressingDto> { d } }, isLab: true, "map edit " + d.Row);
+    }
+
+    /// <summary>b350: drop a user map edit whose file is gone.</summary>
+    public void Remove(uint row) { byRow.Remove(row); dtoByRow.Remove(row); lab.RemoveAll(l => l.Row == row); }
 
     private static Vector3 V(float[] a) => new(a[0], a[1], a[2]);
 
@@ -148,6 +172,15 @@ public sealed class DressingCatalog
         public bool ExactHides { get; set; }        // b278 map edits: hides are complete; skip the live replacement-hide scan
         public bool SetPiece { get; set; }          // b287 lab: a scene built from bundles (UI subsection)
         public List<LightDto>? Lights { get; set; } // b274 map edits: live level lights to copy
+        public List<VfxDto>? Vfx { get; set; }      // b348 map edits: game effects to play
+    }
+    public sealed class VfxDto
+    {
+        public string? Path { get; set; }
+        public float[]? Pos { get; set; }
+        public float[]? Rot { get; set; }           // Euler (radians)
+        public float[]? Scale { get; set; }
+        public bool Night { get; set; }
     }
     public sealed class LightDto
     {
@@ -155,6 +188,10 @@ public sealed class DressingCatalog
         public float[]? Offset { get; set; }
         public float Yaw { get; set; }              // b277: then turned by Yaw (radians) about Pivot
         public float[]? Pivot { get; set; }
+        public float[]? Rot { get; set; }           // b345: Euler (radians), replaces the source light's rotation (aim a spot)
+        public float Power { get; set; } = 1f;      // b345: intensity multiplier
+        public bool Night { get; set; }             // b345: shown only between 18:00 and 06:00 Eorzea time
+        public float Reach { get; set; } = 1f;      // b347: range multiplier (Range and MaxRange)
     }
     public sealed class PropDto
     {
@@ -164,5 +201,6 @@ public sealed class DressingCatalog
         public float[]? Scale { get; set; }
         public string? Coll { get; set; }
         public bool Box { get; set; }               // b276: box collider (Scale = half extents)
+        public int? Parent { get; set; }             // b350: index of the prop this one rides on (Patch host), for map-edit export
     }
 }

@@ -43,6 +43,7 @@ public sealed class CutsceneDressingService : IDisposable
     private readonly ColliderSpawner colliders;   // b269: the props' own collision meshes
     private readonly LightCloner lights;          // b274: copies of live level lights (map edits)
     private List<LightCopy> pendingLights = new();
+    private readonly HMSync.World.VfxSpawner effects;   // b348: game effects (locomotive headlamps)
     private int lightTries;
     private const int LightMaxTries = 20;         // hide passes (~10s) to wait for the source lights to stream in
 
@@ -105,6 +106,7 @@ public sealed class CutsceneDressingService : IDisposable
         spawner = new BgSpawner(log, sigScanner, "hms_dressing");
         colliders = new ColliderSpawner(log);
         lights = new LightCloner(log, "hms_dressing");
+        effects = new HMSync.World.VfxSpawner(log);
     }
 
     public void Arm(uint row)
@@ -131,6 +133,7 @@ public sealed class CutsceneDressingService : IDisposable
     /// <summary>ZoneWillChange handler: tear down the current dressing, then make the armed one (if any) active.</summary>
     public void OnZoneWillChange()
     {
+        suspendedRow = 0;   // b350: a suspend does not outlive a zone load (HMS owns the edit again)
         Teardown();
         if (armedRow != 0 && Catalog.TryGet(armedRow, out var d))
         {
@@ -163,6 +166,37 @@ public sealed class CutsceneDressingService : IDisposable
         return into;
     }
 
+    /// <summary>b350: the map edit <paramref name="row"/> changed (file saved, Apply): if it is up, re-place it from the
+    /// catalog's new copy on the current map (no zone reload).</summary>
+    public bool Refresh(uint row)
+    {
+        if (active?.Row != row || !Catalog.TryGet(row, out var d)) return false;
+        Teardown();
+        Activate(d);
+        log.Information("[Dressing] '" + d.Name + "' (row " + row + ") reloaded: " + d.Props.Count + " prop(s), " + activeHideCount + " hide(s)");
+        return true;
+    }
+
+    /// <summary>b350: put <paramref name="row"/> up on the current map now, replacing whatever dressing is up.</summary>
+    public bool SwitchTo(uint row)
+    {
+        if (!Catalog.TryGet(row, out var d)) return false;
+        Teardown();
+        Activate(d);
+        log.Information("[Dressing] '" + d.Name + "' (row " + row + ") applied on the current map");
+        return true;
+    }
+
+    private uint suspendedRow;
+    /// <summary>b350 (bridge IPC): tear the dressing down so another tool can own the edit (true), or put it back (false).</summary>
+    public bool Suspend(bool on)
+    {
+        if (on) { if (active == null) return false; suspendedRow = active.Row; Teardown(); log.Information("[Dressing] row " + suspendedRow + " suspended"); return true; }
+        if (suspendedRow == 0) return false;
+        var r = suspendedRow; suspendedRow = 0;
+        return SwitchTo(r);
+    }
+
     /// <summary>Explicit teardown (session revert / dispose): nothing stays active.</summary>
     public void Clear() => Teardown();
 
@@ -179,6 +213,7 @@ public sealed class CutsceneDressingService : IDisposable
         spawner.Clear();
         colliders.Clear();   // b269: before the zone unloads, like the models
         lights.Clear();      // b274: likewise
+        effects.Clear();     // b348: likewise
         pendingLights = new List<LightCopy>();
         lightTries = 0;
         hider.Restore();
@@ -208,6 +243,8 @@ public sealed class CutsceneDressingService : IDisposable
         if (activeHideCount > 0 && hideFrames % HidePassEvery == 0) lastHide = hider.Apply(activeHides);
         if (pendingLights.Count > 0 && hideFrames % HidePassEvery == 0) CloneLights(d);
         else if (activeLights.Count > 0) hider.Apply(activeLights);
+        if (lights.NightCount > 0) lights.SetNight(IsNight(), hideFrames % 60 == 0);   // b345: e.g. locomotive headlights
+        if (effects.NightCount > 0) effects.SetNight(IsNight(), hideFrames % 60 == 0);   // b348: headlamp beams
         if (hideFrames == HideReportAt && activeHideCount > 0)
             log.Information("[Dressing] '" + d.Name + "' hides: " + hider.HiddenCount + "/" + activeHideCount + " switched off by us (live now: " +
                 lastHide.Matched + " matched); the rest are not streamed in here yet, or were already off");
@@ -233,6 +270,10 @@ public sealed class CutsceneDressingService : IDisposable
                 if (spawner.Spawn(p.Path, pos, ToQuaternion(p.RotEuler, RotMode), scale)) ok++;
                 if (p.Coll != null && colliders.Add(p.Coll, pos, p.RotEuler, scale)) solid++;   // b269: same transform as the model
             }
+            int fxOk = 0;
+            foreach (var e in d.Vfx ?? Array.Empty<VfxCopy>())
+                if (effects.Spawn(e.Path, e.Pos, ToQuaternion(e.Rot, 0), e.Scale, e.Night)) fxOk++;
+            if (d.Vfx != null) log.Information("[Dressing] '" + d.Name + "': " + fxOk + "/" + d.Vfx.Count + " effect(s) played");
             log.Information("[Dressing] '" + d.Name + "': spawned " + ok + "/" + models + " prop(s), " + solid + " collision mesh(es)" +
                 (spawner.GroupsAvailable ? "" : " (.sgb path unavailable, groups skipped)"));
         }
@@ -246,7 +287,8 @@ public sealed class CutsceneDressingService : IDisposable
         var left = new List<LightCopy>();
         foreach (var l in pendingLights)
         {
-            if (src.TryGetValue(l.Source, out var ptr)) { if (lights.Clone(ptr, l.Offset, l.Yaw, l.Pivot)) made++; }
+            if (src.TryGetValue(l.Source, out var ptr))
+            { if (lights.Clone(ptr, l.Offset, l.Yaw, l.Pivot, l.Rot is { } er ? ToQuaternion(er, 0) : null, l.Power, l.Night, l.Reach)) made++; }
             else left.Add(l);
         }
         pendingLights = left;
@@ -254,6 +296,15 @@ public sealed class CutsceneDressingService : IDisposable
             log.Information("[Dressing] '" + d.Name + "': " + lights.Count + " light(s) copied" +
                 (left.Count > 0 ? ", " + left.Count + " source light(s) not live" + (lightTries >= LightMaxTries ? " (gave up)" : " yet") : ""));
         if (lightTries >= LightMaxTries) pendingLights = new List<LightCopy>();
+    }
+
+    // b345: 18:00-06:00 Eorzea time, from the game's own clock (ClientTime.EorzeaTime, seconds).
+    private static unsafe bool IsNight()
+    {
+        var fw = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        if (fw == null) return false;
+        long h = fw->ClientTime.EorzeaTime / 3600 % 24;
+        return h >= 18 || h < 6;
     }
 
     private void AddReplacementHides(Dressing d)
@@ -305,5 +356,6 @@ public sealed class CutsceneDressingService : IDisposable
         spawner.Dispose();
         colliders.Dispose();
         lights.Dispose();
+        effects.Dispose();
     }
 }

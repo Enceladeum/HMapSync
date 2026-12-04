@@ -5,6 +5,17 @@ All notable changes to HMapSync (HMS) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1.1] - 2026-12-04
+
+### Fixed
+
+- **Other players were invisible in sessions after the December 1 Dalamud update.** Everyone loaded the map but saw each other stuck at a fixed spot nearby (or in the sky); they now see each other and move as before. HMS also keeps placing other players if their pose can't be mirrored, instead of losing them.
+
+### Changed
+
+- **Garlemald (rebuilt), more of it restored:** the station's train re-placed and coupled with its cars, doors and benches; plinth columns and the pedestal tower; pylons moved off the streets; rocks and vehicle debris cleared; the upper platform reaching its second wall; and lamps and headlights that light up at night.
+- **README:** what the relay server records when you join is now stated exactly (your character name, the name of the relay key you used, and your country; never your IP address).
+
 ## [1.1.1.0] - 2026-11-28
 
 ### Added

@@ -1693,8 +1693,18 @@ public class StateApplyService : IDisposable
             // S95: MirrorPoseState releases the held weapon-drawn pose the instant
             // the peer starts moving (predicate !isMoving), before position is applied,
             // so the pose hands off cleanly to locomotion.
+            // b354 (prod 1.1.1.0 after the 2026-12-01 Dalamud update): a binary-incompatible ClientStructs change inside the pose
+            // code (PlayActionTimeline: void -> bool) threw MissingMethodException here every frame, and because the exception
+            // escaped, SetPosition below never ran: peers stayed wherever the server had spawned them. Pose is cosmetic;
+            // position is not. Contain a pose failure, say so once, and keep placing the peer.
             if (!peerMounted)
-                MirrorPoseState(character, data, info, isMoving);
+            {
+                try { MirrorPoseState(character, data, info, isMoving); }
+                catch (Exception ex)
+                {
+                    if (!poseFailureLogged) { poseFailureLogged = true; log.Error("[HMSync] [DRIFT] peer pose mirroring failed (" + ex.GetType().Name + ": " + ex.Message + "); peers are still placed, without pose sync. A plugin update is needed."); }
+                }
+            }
 
             // ── Position / rotation ──
             native->SetPosition(x, y, z);
@@ -2283,6 +2293,8 @@ public class StateApplyService : IDisposable
         return timelineToEmote.TryGetValue(timeline, out var hit)
             ? hit : ((ushort)0, false, (ushort)0);
     }
+
+    private bool poseFailureLogged;   // b354: one log line per plugin load when pose mirroring fails
 
     private unsafe void MirrorPoseState(Character* character, TransformData data, PeerInfo info, bool isMoving)
     {

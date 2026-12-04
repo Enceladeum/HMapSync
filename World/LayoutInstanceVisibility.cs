@@ -36,6 +36,10 @@ public sealed unsafe class LayoutInstanceVisibility
     private readonly HashSet<ulong> vfx = new();
     private readonly HashSet<ulong> groups = new();
     private readonly HashSet<ulong> boxes = new();
+    // b344: a hidden part's collider LayerMask as it was (restored on unload). LayerMask 0 = collides with nothing: the
+    // proven walk-through lever (the native-part hide). SetColliderActive alone left parts solid in 958, and the
+    // old path skipped every part whose model was not drawn at pass time, so culled / not-yet-streamed parts kept collision.
+    private readonly Dictionary<ulong, ulong> masks = new();
     // b342: LGB entry type 57 (CollisionBox: invisible walls, a zone's end-of-world boundary). The LGB entry types and the
     // runtime InstanceType share numbering (1 BgPart, 3 Light, 4 Vfx, 6 SharedGroup), so 57 is the box's runtime type.
     public const InstanceType CollisionBox = (InstanceType)57;
@@ -64,10 +68,18 @@ public sealed unsafe class LayoutInstanceVisibility
                 {
                     case InstanceType.BgPart:
                     {
-                        var go = ((BgPartsLayoutInstance*)inst)->GraphicsObject;   // the FIELD, not vf23 (S182)
+                        var bp = (BgPartsLayoutInstance*)inst;
+                        // b344: collision first, whether or not the model is drawn (re-asserted each pass; parts re-stream)
+                        var col = bp->Collider;
+                        if (col != null && col->LayerMask != 0)
+                        {
+                            if (!masks.ContainsKey(key)) { masks[key] = col->LayerMask; flipped++; }
+                            col->LayerMask = 0;
+                        }
+                        if (inst->IsColliderActive()) inst->SetColliderActive(false);
+                        var go = bp->GraphicsObject;   // the FIELD, not vf23 (S182)
                         if (go == null || !((DrawObject*)go)->IsVisible) return;   // not drawn yet, or already off (ours or the game's)
                         ((DrawObject*)go)->IsVisible = false;
-                        inst->SetColliderActive(false);
                         parts.Add(key); flipped++;
                         break;
                     }
@@ -143,13 +155,17 @@ public sealed unsafe class LayoutInstanceVisibility
     /// <summary>Undo everything this switched off. Call before the zone unloads.</summary>
     public void Restore()
     {
-        if (parts.Count > 0)
-            Walk(InstanceType.BgPart, parts, (key, inst) =>
+        if (parts.Count > 0 || masks.Count > 0)
+        {
+            var keys = new HashSet<ulong>(parts); keys.UnionWith(masks.Keys);
+            Walk(InstanceType.BgPart, keys, (key, inst) =>
             {
-                var go = ((BgPartsLayoutInstance*)inst)->GraphicsObject;
-                if (go != null) ((DrawObject*)go)->IsVisible = true;
+                var bp = (BgPartsLayoutInstance*)inst;
+                if (parts.Contains(key)) { var go = bp->GraphicsObject; if (go != null) ((DrawObject*)go)->IsVisible = true; }
+                if (masks.TryGetValue(key, out var m) && bp->Collider != null) bp->Collider->LayerMask = m;
                 inst->SetColliderActive(true);
             });
+        }
         if (vfx.Count > 0)
             Walk(InstanceType.Vfx, vfx, (key, inst) => { var g = (DrawObject*)inst->GetGraphics(); if (g != null) g->IsVisible = true; });
         if (lights.Count > 0)
@@ -168,7 +184,7 @@ public sealed unsafe class LayoutInstanceVisibility
     /// <summary>Drop the records without touching memory (the scene is already gone).</summary>
     public void Forget()
     {
-        parts.Clear(); vfx.Clear(); groups.Clear(); boxes.Clear(); lights.Clear(); groupLights.Clear();
+        parts.Clear(); vfx.Clear(); groups.Clear(); boxes.Clear(); masks.Clear(); lights.Clear(); groupLights.Clear();
     }
 
     // Children of a group: parts and VFX visibility, lights blacked/restored (colour cached per group+child).

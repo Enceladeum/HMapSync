@@ -26,6 +26,8 @@ public sealed unsafe class LightCloner : IDisposable
 {
     private readonly IPluginLog log;
     private readonly List<nint> lights = new();
+    private readonly List<nint> nightLights = new();   // b345: shown only at night (SetNight)
+    private bool? nightShown;
     private readonly byte[] pool;
 
     public int Count => lights.Count;
@@ -59,7 +61,9 @@ public sealed unsafe class LightCloner : IDisposable
 
     /// <summary>Create a copy of a live light, moved by <paramref name="offset"/> and then turned by <paramref name="yaw"/>
     /// (radians, about Y) around <paramref name="pivot"/>. False if the engine refused it.</summary>
-    public bool Clone(nint sourcePtr, Vector3 offset, float yaw = 0, Vector3 pivot = default)
+    /// b345: <paramref name="rot"/> replaces the source's rotation (aims a spot), <paramref name="power"/> scales its intensity,
+    /// <paramref name="night"/> puts the copy under SetNight. b347: <paramref name="reach"/> scales its range (and the clip range with it).
+    public bool Clone(nint sourcePtr, Vector3 offset, float yaw = 0, Vector3 pivot = default, Quaternion? rot = null, float power = 1f, bool night = false, float reach = 1f)
     {
         var src = (SceneLight*)sourcePtr;
         if (src == null || src->RenderLight == null) return false;
@@ -79,7 +83,7 @@ public sealed unsafe class LightCloner : IDisposable
             var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
             var moved = sp + offset;
             so->Position = yaw == 0 ? moved : pivot + Vector3.Transform(moved - pivot, turn);
-            so->Rotation = yaw == 0 ? sr : Quaternion.Normalize(Quaternion.Concatenate(sr, turn));
+            so->Rotation = rot ?? (yaw == 0 ? sr : Quaternion.Normalize(Quaternion.Concatenate(sr, turn)));
             so->Scale = ss->Scale;
             var r = l->RenderLight; var s = src->RenderLight;
             // render light reads the object's own transform (Position/Rotation/Scale laid out from +0x50, as Brio's BrioLight.Transform)
@@ -87,8 +91,13 @@ public sealed unsafe class LightCloner : IDisposable
             r->LightFlags = s->LightFlags;
             r->LightShape = s->LightShape;
             r->Color = s->Color;
-            r->Intensity = s->Intensity;
+            r->Intensity = s->Intensity * power;
             r->MaxRange = s->MaxRange;
+            if (reach != 1f)
+            {   // b347: the clip box grows about its own centre with the range
+                System.Numerics.Vector3 mn = s->MaxRange.Min, mx = s->MaxRange.Max, c = (mn + mx) * 0.5f;
+                r->MaxRange.Min = c + (mn - c) * reach; r->MaxRange.Max = c + (mx - c) * reach;
+            }
             r->ShadowPlaneNear = s->ShadowPlaneNear;
             r->ShadowPlaneFar = s->ShadowPlaneFar;
             r->FalloffType = s->FalloffType;
@@ -96,17 +105,29 @@ public sealed unsafe class LightCloner : IDisposable
             r->FalloffFactor = s->FalloffFactor;
             r->SpotLightAngleDegrees = s->SpotLightAngleDegrees;
             r->AngularFalloffDegrees = s->AngularFalloffDegrees;
-            r->Range = s->Range;
+            r->Range = s->Range * reach;
             r->CharacterShadowRange = s->CharacterShadowRange;
             var d = (DrawObject*)l;
             d->UpdateTransforms(false);
             d->UpdateCulling();
             d->UpdateMaterials();
-            d->IsVisible = true;
+            d->IsVisible = !night || nightShown == true;
         }
         catch (Exception ex) { log.Warning("[LightCloner] configure threw: " + ex.Message); }
         lights.Add((nint)l);
+        if (night) nightLights.Add((nint)l);
         return true;
+    }
+
+    public int NightCount => nightLights.Count;
+
+    /// <summary>b345: show or hide the night-only copies. Re-asserted when <paramref name="force"/> (the engine may re-light).</summary>
+    public void SetNight(bool on, bool force = false)
+    {
+        if (nightLights.Count == 0 || (!force && nightShown == on)) return;
+        foreach (var p in nightLights) ((DrawObject*)p)->IsVisible = on;
+        if (nightShown != on) log.Information("[LightCloner] " + nightLights.Count + " night light(s) " + (on ? "on" : "off"));
+        nightShown = on;
     }
 
     public void Clear()
@@ -125,6 +146,8 @@ public sealed unsafe class LightCloner : IDisposable
         }
         log.Information("[LightCloner] cleared " + lights.Count + " light(s)");
         lights.Clear();
+        nightLights.Clear();
+        nightShown = null;
     }
 
     public void Dispose() => Clear();

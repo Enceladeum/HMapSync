@@ -101,7 +101,18 @@ public static class MapEdits
     private sealed record Righting(string Model, string Onto, string Attach, float Margin);
     private sealed record Fixes(ModelSwap[]? Swaps = null, Reassembly[]? Reassemble = null, Righting[]? Right = null, string[]? HideGroups = null, Tweak[]? Tweaks = null,
         Highway[]? Roads = null, AddProp[]? Adds = null, Drop[]? Drops = null, Nudge[]? Nudges = null,
-        uint[]? HideIds = null, BoxProp[]? Boxes = null);   // b342: any level instance by id (e.g. end-of-world walls); plain box colliders
+        uint[]? HideIds = null, BoxProp[]? Boxes = null,   // b342: any level instance by id (e.g. end-of-world walls); plain box colliders
+        string? HideRx = null, Patch[]? Patches = null, LightAdd[]? Lights = null,
+        VfxAdd[]? Effects = null);   // b348: game effects   // b345: level-wide model hide; props riding on a placed model; copied lights
+
+    // b345: a prop placed in the frame of every placement of Onto (a swap, an add, a drop): world = local * Onto's world.
+    private sealed record Patch(string Onto, string Path, Vector3 Pos, Vector3 Rot, Vector3 Scale, string Why);
+
+    // b345: a copy of a level light (Source = its instance id) at At, aimed by Rot (Euler), intensity x Power; Night = 18:00-06:00 ET only.
+    // b348: a game effect (.avfx) played with its Anchor (a point in the effect's own space, e.g. its emitter) at At, turned by Rot
+    // (Euler), scaled by Scale; Night = 18:00-06:00 ET only.
+    private sealed record VfxAdd(string Path, Vector3 At, Vector3 Rot, float Scale, Vector3 Anchor, bool Night, string Why);
+    private sealed record LightAdd(uint Source, Vector3 At, Vector3 Rot, float Power, bool Night, string Why, float Reach = 1f);   // b347: Reach scales its range
     // b342: a plain box collider (no model): Centre, half extents, yaw (radians).
     private sealed record BoxProp(Vector3 Centre, Vector3 Half, float Yaw, string Why);
     // b334: rebuild a collapsed elevated road. A centripetal Catmull-Rom curve through Points (XZ), with Before / After as
@@ -252,6 +263,21 @@ public static class MapEdits
                     // is put on it, facing away from the OTHER rail; height = deck surface there - 25.39. Stations run along the whole road by
                     // arc length, one pair about every 55 m (at least one per slab), on slab sections only.
                     // Where the terrain (958's collision, Terrain groups) lies below a pylon's foot, hig14 columns stretched in Y reach it.
+                    // b345 (user: "the burnt metal base is misaligned with the pristine columns ... shift them to align with the snow-stained
+                    // supports"): hig14's top 8 m is a broken section 1.5 m off its own axis, and the axis was put at the pylon's local X 16.25
+                    // (its square foot is at 15.96). Columns are now stacks of hig11, the pylon's own lower part (metal base 5.2 m square, white
+                    // shaft 4.4 m, centred), on the foot's axis, 8 m apart so each stub's broken top ends inside the base above it.
+                    // b346 (user: "some are double or triple capped ... different heights"): a stack showed every stub's base, and its lowest
+                    // base landed anywhere from the ground to 8 m under it. Where the pylon's base is 6.5 m or more above the ground, a column
+                    // is now two hig11: one upside down and buried to its base as the plinth (3.36 m out of the lowest ground under it; open
+                    // end on top, above eye height and under the deck), and one stretched in Y as the shaft (92% wide, inside the plinth and
+                    // the pylon), its clean section (local Y 3.6-6.2) running from inside the plinth into the pylon's base, its own base
+                    // underground and its broken end inside the pylon's shaft. Shorter gaps keep the single b345 stub.
+                    // b348 (user: "Some of the pillars are in the middle of the road ... 1 goes south, 2 goes south, 3 goes north a little ... remove
+                    // the right leg"): checked against the street raster (lod floors), hig25's west foot stood in the east-west street at (18.5,
+                    // -229.6) and hig26's east foot on the north-south street at (71.6, -264.5). Stations slid along their slabs: hig24 14 m and
+                    // hig25 15 m back toward the west stub (west foot now (10.7, -216.8), clear of the street), hig26 20 m on toward the towers,
+                    // without its east leg (on the street at any position); the deck there rests on hig26's west leg and hig27's pair.
                     new AddProp(M5 + "m5f2_q1_hig20.mdl", new Vector3(-365.17f, 10.56f, -39.62f), new Vector3(0.0000f, 0.0000f, 0.0000f), "Alta Strata: west curve"),
                     new AddProp(M5 + "m5f2_q1_hig21.mdl", new Vector3(-244.01f, 32.38f, -47.19f), new Vector3(0.0000f, 0.0000f, 0.0000f), "Alta Strata: west curve"),
                     new AddProp(M5 + "m5f2_q1_hig22.mdl", new Vector3(-121.20f, 32.66f, -72.02f), new Vector3(0.0000f, 0.0000f, 0.0000f), "Alta Strata: west curve"),
@@ -265,11 +291,11 @@ public static class MapEdits
                     new AddProp(M5 + "m5f2_q1_hig20.mdl", new Vector3(80.62f, 22.64f, -664.12f), new Vector3(1.5708f, 1.4958f, 1.5708f), "Alta Strata: south rise"),
                     new AddProp(M5 + "m5f2_q1_hig20.mdl", new Vector3(81.09f, 28.98f, -748.58f), new Vector3(1.5708f, 1.4958f, 1.5708f), "Alta Strata: south rise"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-386.66f, 10.55f, -39.59f), new Vector3(0.0000f, -1.5758f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(-386.74f, 8.77f, -23.34f), new Vector3(0.0000f, -1.5758f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.087f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(-386.74f, 2.55f, -23.63f), new Vector3(0.0000f, -1.5758f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-386.51f, 10.55f, -39.65f), new Vector3(0.0000f, 1.5674f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-340.15f, 10.55f, -39.59f), new Vector3(0.0000f, -1.5741f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-339.97f, 10.55f, -39.64f), new Vector3(0.0000f, 1.5682f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(-339.92f, 8.03f, -55.89f), new Vector3(0.0000f, 1.5682f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.124f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(-339.92f, 2.55f, -55.60f), new Vector3(0.0000f, 1.5682f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-278.55f, 10.82f, -40.14f), new Vector3(0.0000f, -1.4690f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-278.53f, 10.82f, -39.97f), new Vector3(0.0000f, 1.6726f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-229.29f, 10.82f, -42.52f), new Vector3(0.0000f, -1.2717f, 0.0000f), "Alta Strata: pylon"),
@@ -278,51 +304,45 @@ public static class MapEdits
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-174.73f, 10.81f, -54.49f), new Vector3(0.0000f, 1.6740f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-121.78f, 11.10f, -74.69f), new Vector3(0.0000f, -1.1047f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-121.79f, 11.10f, -74.70f), new Vector3(0.0000f, 2.0369f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(-129.09f, 10.00f, -89.22f), new Vector3(0.0000f, 2.0369f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.054f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-75.08f, 11.28f, -102.73f), new Vector3(0.0000f, -0.9121f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(-65.14f, 10.23f, -89.88f), new Vector3(0.0000f, -0.9121f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.051f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-75.29f, 11.28f, -102.33f), new Vector3(0.0000f, 2.2779f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-39.05f, 11.27f, -132.17f), new Vector3(0.0000f, -0.8388f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-38.47f, 11.27f, -133.03f), new Vector3(0.0000f, 2.2922f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(1.48f, 11.44f, -176.87f), new Vector3(0.0000f, -0.6709f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(2.11f, 11.44f, -177.70f), new Vector3(0.0000f, 2.4961f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(32.33f, 11.59f, -221.57f), new Vector3(0.0000f, -0.5322f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(32.27f, 11.59f, -221.49f), new Vector3(0.0000f, 2.6099f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(18.26f, 10.51f, -229.73f), new Vector3(0.0000f, 2.6099f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.053f, 1.000f)),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(56.71f, 11.73f, -270.26f), new Vector3(0.0000f, -0.3681f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(56.00f, 11.73f, -268.86f), new Vector3(0.0000f, 2.7423f, 0.0000f), "Alta Strata: pylon"),
+                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-7.08f, 11.44f, -166.19f), new Vector3(0.0000f, -0.6904f, 0.0000f), "Alta Strata: pylon"),
+                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(-7.09f, 11.44f, -166.19f), new Vector3(0.0000f, 2.4512f, 0.0000f), "Alta Strata: pylon"),
+                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(24.80f, 11.57f, -209.05f), new Vector3(0.0000f, -0.5563f, 0.0000f), "Alta Strata: pylon"),
+                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(24.03f, 11.57f, -207.99f), new Vector3(0.0000f, 2.5595f, 0.0000f), "Alta Strata: pylon"),
+                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(63.54f, 11.75f, -289.03f), new Vector3(0.0000f, 2.8370f, 0.0000f), "Alta Strata: pylon"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(74.05f, 11.89f, -328.09f), new Vector3(0.0000f, -0.1562f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(90.11f, 10.81f, -325.56f), new Vector3(0.0000f, -0.1562f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.053f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(74.15f, 11.89f, -327.72f), new Vector3(0.0000f, 3.0313f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(58.00f, 10.81f, -329.51f), new Vector3(0.0000f, 3.0313f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.053f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(79.88f, 11.88f, -373.48f), new Vector3(0.0000f, -0.0910f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(96.07f, 10.81f, -372.01f), new Vector3(0.0000f, -0.0910f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.053f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.47f, 11.88f, -373.16f), new Vector3(0.0000f, 2.9722f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(64.45f, 10.81f, -375.90f), new Vector3(0.0000f, 2.9722f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.053f, 1.000f)),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(79.95f, 12.07f, -428.43f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(96.20f, 10.81f, -428.38f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.062f, 1.000f)),
-                    new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(79.90f, 12.07f, -428.62f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(63.65f, 10.81f, -428.66f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.062f, 1.000f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.18f, 14.56f, -556.33f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(96.43f, 10.84f, -556.25f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.183f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(96.14f, 6.56f, -556.25f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.12f, 14.56f, -556.48f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(63.87f, 10.84f, -556.53f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.183f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(64.16f, 6.56f, -556.53f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.18f, 18.14f, -602.71f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(96.43f, 10.87f, -602.66f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.356f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(96.14f, 10.14f, -602.66f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.13f, 18.14f, -602.90f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(63.88f, 10.87f, -602.94f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.356f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(64.17f, 10.14f, -602.94f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: column"),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.64f, 22.57f, -664.01f), new Vector3(0.0000f, -0.0059f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(96.89f, 10.91f, -663.92f), new Vector3(0.0000f, -0.0059f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.571f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(96.60f, 12.73f, -663.92f), new Vector3(3.1416f, -0.0059f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(96.60f, 3.23f, -663.92f), new Vector3(0.0000f, -0.0059f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 2.925f, 0.920f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(80.64f, 22.57f, -664.11f), new Vector3(0.0000f, 3.1357f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(64.39f, 10.91f, -664.20f), new Vector3(0.0000f, 3.1357f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.571f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(64.68f, 12.73f, -664.20f), new Vector3(3.1416f, 3.1357f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(64.68f, 3.23f, -664.20f), new Vector3(0.0000f, 3.1357f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 2.925f, 0.920f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(81.12f, 27.25f, -725.26f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(97.37f, 10.96f, -725.18f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.799f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(97.08f, 12.73f, -725.18f), new Vector3(3.1416f, -0.0050f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(97.08f, -3.26f, -725.18f), new Vector3(0.0000f, -0.0050f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 4.727f, 0.920f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(81.06f, 27.25f, -725.41f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(64.81f, 10.96f, -725.46f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.799f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(65.10f, 12.73f, -725.46f), new Vector3(3.1416f, 3.1382f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(65.10f, -3.26f, -725.46f), new Vector3(0.0000f, 3.1382f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 4.727f, 0.920f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(81.12f, 30.83f, -771.64f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(97.37f, 10.99f, -771.59f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.972f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(97.08f, 12.72f, -771.59f), new Vector3(3.1416f, -0.0033f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(97.08f, -8.22f, -771.59f), new Vector3(0.0000f, -0.0033f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 6.105f, 0.920f)),
                     new AddProp(M5 + "m5f2_q1_hig10.mdl", new Vector3(81.07f, 30.83f, -771.83f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: pylon"),
-                    new AddProp(M5 + "m5f2_q1_hig14.mdl", new Vector3(64.82f, 10.99f, -771.87f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: column", new Vector3(1.000f, 0.972f, 1.000f)),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(65.11f, 12.72f, -771.87f), new Vector3(3.1416f, 3.1390f, 0.0000f), "Alta Strata: column plinth"),
+                    new AddProp(M5 + "m5f2_q1_hig11.mdl", new Vector3(65.11f, -8.22f, -771.87f), new Vector3(0.0000f, 3.1390f, 0.0000f), "Alta Strata: column shaft", new Vector3(0.920f, 6.105f, 0.920f)),
                     // b341/b342 (user: "pop the houses on the top of the platform ... the arrangement is too uniform ... use the regio
                     // arrangements as an example where houses are perpendicular ... feel free to improvise"): the platform floor
                     // (m5f2_u1_tou2, Y 46.2) is laid out in its own materials (lod01 = street, cob = block). Per block: a tower at one or
@@ -380,235 +400,169 @@ public static class MapEdits
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-32.91f, 46.20f, -875.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-13.79f, 46.20f, -875.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(31.94f, 46.20f, -879.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(68.06f, 46.20f, -879.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(68.18f, 46.20f, -912.00f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(68.18f, 46.20f, -896.00f), new Vector3(0f, 1.5708f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc30.mdl", new Vector3(252.49f, 46.20f, -884.03f), new Vector3(0f, -0.0031f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(233.37f, 46.20f, -875.37f), new Vector3(0f, -0.0031f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(208.05f, 46.20f, -879.19f), new Vector3(0f, 1.5677f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(179.29f, 46.20f, -879.27f), new Vector3(0f, 1.5677f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(150.52f, 46.20f, -879.36f), new Vector3(0f, 1.5677f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(116.01f, 46.20f, -875.73f), new Vector3(0f, -0.0031f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(94.89f, 46.20f, -875.80f), new Vector3(0f, -0.0031f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(251.63f, 46.20f, -932.21f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(232.51f, 46.20f, -932.27f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(213.39f, 46.20f, -932.33f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(176.87f, 46.20f, -928.71f), new Vector3(0f, 4.7093f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(150.67f, 46.20f, -960.20f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(122.22f, 46.20f, -932.61f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(103.10f, 46.20f, -932.67f), new Vector3(0f, 3.1385f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(433.01f, 46.20f, -838.93f), new Vector3(0f, 0.3071f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(414.78f, 46.20f, -833.15f), new Vector3(0f, 0.3071f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(396.56f, 46.20f, -827.37f), new Vector3(0f, 0.3071f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(374.52f, 46.20f, -820.38f), new Vector3(0f, 0.3071f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(234.39f, 46.20f, -809.42f), new Vector3(0f, 1.5699f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(197.89f, 46.20f, -805.72f), new Vector3(0f, -0.0009f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(160.77f, 46.20f, -805.75f), new Vector3(0f, -0.0009f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(139.65f, 46.20f, -805.77f), new Vector3(0f, -0.0009f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(120.53f, 46.20f, -805.79f), new Vector3(0f, -0.0009f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(179.75f, 46.20f, -849.52f), new Vector3(0f, 4.7115f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(153.48f, 46.20f, -880.96f), new Vector3(0f, 3.1407f, 0f), "platform"),
-                    new AddProp(N4 + "n4e5_q1_stc04.mdl", new Vector3(-555.59f, 46.20f, -837.35f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc30.mdl", new Vector3(100.51f, 46.20f, -923.96f), new Vector3(0f, 3.1385f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(207.56f, 46.20f, -890.57f), new Vector3(0f, -0.0031f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(191.08f, 46.20f, -875.50f), new Vector3(0f, -0.0031f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(171.96f, 46.20f, -875.56f), new Vector3(0f, -0.0031f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(152.84f, 46.20f, -875.62f), new Vector3(0f, -0.0031f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(133.72f, 46.20f, -875.68f), new Vector3(0f, -0.0031f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(244.57f, 46.20f, -932.23f), new Vector3(0f, 3.1385f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(208.05f, 46.20f, -928.61f), new Vector3(0f, 4.7093f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(181.85f, 46.20f, -960.10f), new Vector3(0f, 3.1385f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(138.57f, 46.20f, -960.24f), new Vector3(0f, 3.1385f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(428.14f, 46.20f, -837.39f), new Vector3(0f, 0.3071f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(412.35f, 46.20f, -836.30f), new Vector3(0f, 1.8779f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(376.78f, 46.20f, -821.10f), new Vector3(0f, 0.3071f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(215.17f, 46.20f, -778.03f), new Vector3(0f, -0.0009f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(161.16f, 46.20f, -805.75f), new Vector3(0f, -0.0009f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(142.04f, 46.20f, -805.77f), new Vector3(0f, -0.0009f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(201.32f, 46.20f, -853.24f), new Vector3(0f, 3.1407f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(180.20f, 46.20f, -853.26f), new Vector3(0f, 3.1407f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(143.69f, 46.20f, -849.55f), new Vector3(0f, 4.7115f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc30.mdl", new Vector3(-561.45f, 46.20f, -843.45f), new Vector3(0f, -3.1416f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc30.mdl", new Vector3(-516.55f, 46.20f, -814.55f), new Vector3(0f, 0.0000f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-549.53f, 46.20f, -778.15f), new Vector3(0f, 0.0000f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-507.82f, 46.20f, -837.00f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(N4 + "n4e5_q1_stc04.mdl", new Vector3(-469.59f, 46.20f, -837.35f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-446.73f, 46.20f, -848.44f), new Vector3(0f, -1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-414.23f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-387.08f, 46.20f, -848.44f), new Vector3(0f, -1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-414.18f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-381.42f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-245.19f, 46.20f, -879.85f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-215.15f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-182.78f, 46.20f, -879.85f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-527.19f, 46.20f, -879.85f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-566.44f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-537.32f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc30.mdl", new Vector3(-475.45f, 46.20f, -843.45f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-454.97f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(-404.16f, 46.20f, -837.06f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-387.74f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-368.62f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-480.44f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-410.41f, 46.20f, -778.15f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-362.65f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-258.44f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-237.06f, 46.20f, -848.44f), new Vector3(0f, -1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-204.56f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(-163.44f, 46.20f, -837.06f), new Vector3(0f, -3.1416f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-271.06f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-259.68f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-190.40f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-161.64f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-81.19f, 46.20f, -879.85f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-51.15f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-32.03f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(0.85f, 46.20f, -848.44f), new Vector3(0f, -1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(39.73f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-72.44f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-35.94f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(-614.16f, 46.20f, -801.49f), new Vector3(0f, 3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-202.29f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(-176.00f, 46.20f, -778.15f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(-50.44f, 46.20f, -837.06f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-34.02f, 46.20f, -852.18f), new Vector3(0f, -3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-12.63f, 46.20f, -848.44f), new Vector3(0f, -1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-49.06f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-18.29f, 46.20f, -809.56f), new Vector3(0f, 1.5708f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(34.49f, 46.20f, -805.82f), new Vector3(0f, 0.0000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-636.06f, 46.20f, -812.50f), new Vector3(0f, 4.7124f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(693.26f, 46.20f, -1049.45f), new Vector3(0f, -0.3115f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-597.94f, 46.20f, -795.50f), new Vector3(0f, 1.5708f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-597.50f, 46.20f, -827.06f), new Vector3(0f, 3.1416f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(649.54f, 46.20f, -1043.04f), new Vector3(0f, 1.0277f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(590.89f, 46.20f, -1016.62f), new Vector3(0f, 4.0942f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(630.82f, 46.20f, -1027.96f), new Vector3(0f, 2.5000f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(618.63f, 46.20f, -1040.73f), new Vector3(0f, 2.6344f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(578.46f, 46.20f, -1018.22f), new Vector3(0f, 2.5422f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(306.89f, 46.20f, -938.27f), new Vector3(0f, 3.2906f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(395.58f, 46.20f, -935.64f), new Vector3(0f, 1.8728f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc50.mdl", new Vector3(419.55f, 46.20f, -948.06f), new Vector3(0f, -1.1780f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(327.12f, 46.20f, -927.54f), new Vector3(0f, -1.3839f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(429.60f, 46.20f, -941.57f), new Vector3(0f, 1.8662f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(310.01f, 46.20f, -885.55f), new Vector3(0f, 1.6702f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(319.10f, 46.20f, -884.68f), new Vector3(0f, -1.3979f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(404.92f, 46.20f, -954.20f), new Vector3(0f, 1.7329f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(434.48f, 46.20f, -906.50f), new Vector3(0f, 3.6357f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(431.36f, 46.20f, -871.22f), new Vector3(0f, 3.5441f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(416.58f, 46.20f, -867.64f), new Vector3(0f, 1.8728f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(309.05f, 46.20f, -847.97f), new Vector3(0f, -1.4249f, 0f), "platform"),
+                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(424.44f, 46.20f, -883.30f), new Vector3(0f, -1.2633f, 0f), "platform"),
                     new AddProp(M5 + "m5f2_q1_stc20.mdl", new Vector3(354.19f, 46.20f, -892.32f), new Vector3(0f, 3.2811f, 0f), "platform"),
-                    new AddProp(M5 + "m5f2_q1_stc10.mdl", new Vector3(-157.94f, 46.20f, -824.50f), new Vector3(0f, 1.5708f, 0f), "platform"),
+                    // b344: partner pieces the intact city always builds with these (stc20 + stc23 chimney/porch, stc50 + stc52 foundation),
+                    // b347: at the host's scale (16 hosts are 1.1-1.3x; at 1x the piece, modelled off the shared origin, landed short of the house).
+                    // at the rebuilt building's final transform.
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-137.47f, 10.80f, -157.58f), new Vector3(0f, -0.3109f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-145.14f, 10.80f, -250.29f), new Vector3(0f, 0.8477f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-226.74f, 10.80f, -213.59f), new Vector3(0f, 0.8201f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-160.43f, 10.80f, -167.96f), new Vector3(0f, -1.8926f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-176.80f, 11.34f, -136.91f), new Vector3(0f, -0.5695f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-103.43f, 10.80f, -320.55f), new Vector3(0f, 0.7843f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-22.32f, 10.80f, -289.72f), new Vector3(0f, 1.0899f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-215.74f, 10.80f, -270.46f), new Vector3(0f, -0.7476f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(53.68f, 10.80f, -272.42f), new Vector3(0f, 1.4358f, 0f), "partner piece of q1_stc20", new Vector3(1.100f, 1.100f, 1.100f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-209.13f, 10.80f, -204.56f), new Vector3(0f, -0.7198f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-38.89f, 10.50f, -298.07f), new Vector3(0f, 1.0580f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(29.64f, 10.80f, -197.44f), new Vector3(0f, -1.6849f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(-317.09f, 10.55f, -190.65f), new Vector3(0f, -0.8579f, 0f), "partner piece of q1_stc20", new Vector3(1.300f, 1.300f, 1.300f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(172.41f, 10.80f, -195.87f), new Vector3(0f, 1.7574f, 0f), "partner piece of q1_stc20", new Vector3(1.100f, 1.100f, 1.100f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(120.57f, 10.50f, -79.20f), new Vector3(0f, 0.1598f, 0f), "partner piece of q1_stc20", new Vector3(1.100f, 1.100f, 1.100f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(227.10f, 10.50f, -138.86f), new Vector3(0f, -1.1582f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(209.69f, 10.80f, -133.94f), new Vector3(0f, -1.2019f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(251.24f, 10.80f, -175.27f), new Vector3(0f, 0.4186f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(330.42f, 10.80f, -217.62f), new Vector3(0f, 5.4978f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(320.52f, 10.80f, -201.66f), new Vector3(0f, 3.8979f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(174.21f, 10.80f, -107.11f), new Vector3(0f, -2.9578f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(115.38f, 10.80f, -294.21f), new Vector3(0f, -1.4051f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(465.55f, 12.39f, -238.10f), new Vector3(0f, 0.8983f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(433.36f, 10.80f, -396.96f), new Vector3(0f, 0.0000f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(385.22f, 10.80f, -436.93f), new Vector3(0f, -1.6467f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(437.28f, 10.80f, -380.09f), new Vector3(0f, 1.5708f, 0f), "partner piece of q1_stc20", new Vector3(1.100f, 1.100f, 1.100f)),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(291.02f, 10.80f, -558.35f), new Vector3(0f, 0.0000f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(304.43f, 10.76f, -692.13f), new Vector3(0f, 1.5708f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(344.50f, 10.50f, -674.72f), new Vector3(0f, 6.2832f, 0f), "partner piece of q1_stc20", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(241.43f, 10.80f, -627.27f), new Vector3(0f, 4.7124f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(236.22f, 10.80f, -693.80f), new Vector3(0f, 1.5687f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(26.05f, 10.80f, -693.08f), new Vector3(0f, 1.5705f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(0.75f, 10.80f, -643.57f), new Vector3(0f, 0.0000f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-93.64f, 10.80f, -643.67f), new Vector3(0f, 0.0000f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc23.mdl", new Vector3(12.00f, 10.79f, -585.31f), new Vector3(0f, 6.2832f, 0f), "partner piece of q1_stc20"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-181.62f, 10.80f, -695.05f), new Vector3(0f, 1.5708f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-246.96f, 10.80f, -529.49f), new Vector3(0f, -0.2038f, 0f), "partner piece of q1_stc50"),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(-339.58f, 46.20f, -814.37f), new Vector3(0f, 1.5455f, 0f), "partner piece of q1_stc50", new Vector3(1.200f, 1.200f, 1.200f)),
+                    new AddProp(M5 + "m5f2_q1_stc52.mdl", new Vector3(6.05f, 46.20f, -812.07f), new Vector3(0f, 1.6101f, 0f), "partner piece of q1_stc50", new Vector3(1.200f, 1.200f, 1.200f)),
+                    // b344 (user: "the Runaway train ... righten the train and put it back on tracks ... Liminal Station IV is right
+                    // there, let's pop it so the locomotive with its cars is parked like a real train"): the train is six rigid SharedGroups
+                    // on layer m5f2_train (2 x trab0 locomotive, 37.2 m, cab at local +Z; 4 x trec1 car, 28.8 m), each with its own
+                    // details. The tumbled originals are hidden (HideGroups) and the six re-placed upright on the track past the station:
+                    // single track along X, centre Z 124.42, rail top Y 1.68 (+0.13 to the wheel bottoms), 1 m couplings, centred on the
+                    // 166 m platform (q2_eki00), so the 194.5 m train overruns ~14 m at each end.
+                    // b345 (user: "The western locomotive needs a 180"): it faces west now. b344 kept both facing east because tra22's bounding
+                    // box claims 14 m to the side; its mesh is 6.9 m wide (+-3.44), the box was wrong. (user: "tertium station has train cars
+                    // too ... closed train may look better ... we'd have to use two cars"): cars 3 and 4 are Tertium's closed trec0 (same
+                    // tra10 body, 28.8 m, glazed win01, its own ceiling lamps; the refugee beds are separate instances and stay behind), 0.5 m
+                    // apart as at Tertium so the connecting doors meet.
+                    // b346 (user: "The wheels float up a bit off the platform"): measured from the meshes, the rail head (m5f2_q7_rai00 at Y 1.5)
+                    // is Y 1.659, 3.08 m either side of Z 124.42; the locomotive's wheels (tra05, tread radius 1.477 at local Y 1.5) bottom out
+                    // at +0.023 and the cars' (tra14, 0.894 at 0.869) at -0.025. So the locomotives go to Y 1.64 (were 17 cm up) and the cars to
+                    // 1.68 (were 13 cm up).
+                    // b352 (user: "pop a locomotive closer to the car as it doesn't touch it"): measured over every piece of the prefabs, the
+                    // locomotive's rear end is local Z -18.19 and a car's ends +-14.37; both locomotives move 0.95 m in so the ends are 5 cm
+                    // apart (lights and lamp effects move with them).
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trab0.sgb", new Vector3(1.35f, 1.64f, 124.42f), new Vector3(0f, -1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: locomotive 1/6, facing west"),
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec1.sgb", new Vector3(33.96f, 1.68f, 124.42f), new Vector3(0f, 1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: car 2/6"),
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", new Vector3(63.72f, 1.68f, 124.42f), new Vector3(0f, 1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: car 3/6, closed Tertium car"),
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", new Vector3(92.98f, 1.68f, 124.42f), new Vector3(0f, 1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: car 4/6, closed Tertium car"),
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec1.sgb", new Vector3(123.24f, 1.68f, 124.42f), new Vector3(0f, 1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: car 5/6"),
+                    new AddProp("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trab0.sgb", new Vector3(155.85f, 1.64f, 124.42f), new Vector3(0f, 1.5708f, 0f), "Runaway train back on the rails at Liminal Station IV: locomotive 6/6"),
                 },
                 // b339 (user: "floating roc assets - you lifted a car too ... pop it back down on the ground"): rubble rocks and cars
                 // that rested on the fallen slabs the road rebuild hides: inside a slab's footprint, over 2.5 m above the terrain
                 // (958 collision, Terrain groups), and not on a deck (ours or the intact one). Ground heights sampled offline.
+                // b344: every rock / car in the city more than 1.5 m above what is under it (terrain plus every part's own collision
+                // minus what this edit hides: debris, the old road, ruins) comes down onto it; parts that would fall more than 20 m sat on
+                // a ruin that is now an intact building and are removed instead (see Nudges).
                 Drops: new[]
                 {
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(41.389f, 30.320f, -173.183f), 10.800f),   // 7.2_rock, was 19.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(63.510f, 27.145f, -161.749f), 10.800f),   // 7.2_rock, was 16.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(55.166f, 28.669f, -163.036f), 10.800f),   // 7.2_rock, was 17.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(44.911f, 30.616f, -163.105f), 10.800f),   // 7.2_rock, was 19.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(33.171f, 34.274f, -148.879f), 10.800f),   // 7.2_rock, was 23.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(26.744f, 35.131f, -152.842f), 10.800f),   // 7.2_rock, was 24.3 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(30.530f, 35.277f, -143.819f), 10.800f),   // 7.2_rock, was 24.5 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(-11.473f, 21.893f, -121.877f), 10.800f),   // 7.2_rock, was 11.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-7.010f, 20.352f, -115.121f), 10.800f),   // 7.2_rock, was 9.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-6.801f, 16.451f, -105.578f), 10.800f),   // 7.2_rock, was 5.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-3.301f, 14.425f, -98.285f), 10.800f),   // 7.2_rock, was 3.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-27.396f, 29.928f, -88.857f), 10.500f),   // 7.2_rock, was 19.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-19.203f, 32.374f, -75.360f), 10.521f),   // 7.2_rock, was 21.9 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(-52.136f, 19.256f, -59.644f), 10.567f),   // 7.2_rock, was 8.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-55.686f, 18.502f, -72.342f), 9.976f),   // 7.2_rock, was 8.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-51.784f, 19.220f, -55.889f), 10.714f),   // 7.2_rock, was 8.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-104.098f, 22.747f, -70.118f), 9.947f),   // 7.2_rock, was 12.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-95.824f, 16.159f, -61.315f), 9.582f),   // 7.2_rock, was 6.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-90.487f, 14.285f, -63.155f), 9.811f),   // 7.2_rock, was 4.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-303.607f, 34.072f, -13.124f), 10.969f),   // 7.2_rock, was 23.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-407.252f, 35.896f, -51.021f), 10.843f),   // 7.2_rock, was 25.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(-305.375f, 32.577f, -6.576f), 10.311f),   // 7.2_rock, was 22.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-152.662f, 33.284f, -32.699f), 13.485f),   // 7.2_rock, was 19.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-169.508f, 34.850f, -34.366f), 12.932f),   // 7.2_rock, was 21.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-167.166f, 31.371f, -20.351f), 12.980f),   // 7.2_rock, was 18.4 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(-164.221f, 33.635f, -30.105f), 13.177f),   // 7.2_rock, was 20.5 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(-167.825f, 35.636f, -37.923f), 13.114f),   // 7.2_rock, was 22.5 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(32.994f, 35.490f, -136.734f), 10.800f),   // 7.2_rock, was 24.7 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(39.153f, 34.605f, -133.756f), 10.800f),   // 7.2_rock, was 23.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(37.576f, 34.678f, -136.157f), 10.800f),   // 7.2_rock, was 23.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(101.540f, 21.960f, -190.231f), 10.800f),   // 7.2_rock, was 11.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(103.532f, 16.993f, -180.031f), 10.800f),   // 7.2_rock, was 6.2 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(105.030f, 14.510f, -175.369f), 10.800f),   // 7.2_rock, was 3.7 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(99.409f, 21.441f, -186.948f), 10.800f),   // 7.2_rock, was 10.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(137.239f, 16.149f, -210.413f), 10.800f),   // 7.2_rock, was 5.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(41.925f, 21.483f, -251.669f), 10.800f),   // 7.2_rock, was 10.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(54.414f, 24.971f, -243.073f), 10.800f),   // 7.2_rock, was 14.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(64.738f, 21.805f, -275.413f), 10.800f),   // 7.2_rock, was 11.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(42.961f, 18.159f, -274.545f), 10.800f),   // 7.2_rock, was 7.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(50.774f, 19.674f, -273.377f), 10.800f),   // 7.2_rock, was 8.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(58.214f, 23.712f, -295.134f), 10.800f),   // 7.2_rock, was 12.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(44.305f, 21.324f, -302.018f), 10.800f),   // 7.2_rock, was 10.5 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(42.794f, 20.543f, -293.519f), 10.800f),   // 7.2_rock, was 9.7 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(52.071f, 22.658f, -298.175f), 10.800f),   // 7.2_rock, was 11.9 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(67.228f, 25.492f, -294.628f), 10.800f),   // 7.2_rock, was 14.7 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(46.531f, 23.921f, -339.566f), 11.128f),   // 7.2_rock, was 12.8 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(50.516f, 24.879f, -342.729f), 11.128f),   // 7.2_rock, was 13.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(40.525f, 22.477f, -335.829f), 11.207f),   // 7.2_rock, was 11.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(60.054f, 26.580f, -339.470f), 10.800f),   // 7.2_rock, was 15.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(50.832f, 15.802f, -394.981f), 11.041f),   // 7.2_rock, was 4.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(50.358f, 15.802f, -400.242f), 11.041f),   // 7.2_rock, was 4.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(73.581f, 20.449f, -595.242f), 10.500f),   // 7.2_rock, was 9.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(87.663f, 17.731f, -594.650f), 10.500f),   // 7.2_rock, was 7.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(69.009f, 29.186f, -565.945f), 10.800f),   // 7.2_rock, was 18.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(81.805f, 28.589f, -558.289f), 10.500f),   // 7.2_rock, was 18.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(89.227f, 27.700f, -555.950f), 10.800f),   // 7.2_rock, was 16.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(95.603f, 15.938f, -595.155f), 10.500f),   // 7.2_rock, was 5.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(119.462f, 18.115f, -612.688f), 10.800f),   // 7.2_rock, was 7.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(111.821f, 24.174f, -657.625f), 10.800f),   // 7.2_rock, was 13.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(120.061f, 14.043f, -674.544f), 10.500f),   // 7.2_rock, was 3.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(70.278f, 33.359f, -729.996f), 13.267f),   // 7.2_rock, was 20.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(91.216f, 20.435f, -693.092f), 10.850f),   // 7.2_rock, was 9.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(70.822f, 20.006f, -692.030f), 10.800f),   // 7.2_rock, was 9.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(91.536f, 31.657f, -725.061f), 10.800f),   // 7.2_rock, was 20.9 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(92.923f, 34.406f, -732.881f), 11.803f),   // 7.2_rock, was 22.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(83.325f, 32.935f, -728.766f), 12.665f),   // 7.2_rock, was 20.3 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(78.610f, 34.627f, -733.622f), 13.848f),   // 7.2_rock, was 20.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(75.130f, 25.481f, -397.813f), 10.500f),   // 7.2_rock, was 15.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(84.308f, 23.700f, -391.833f), 10.500f),   // 7.2_rock, was 13.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(90.595f, 20.376f, -380.767f), 10.800f),   // 7.2_rock, was 9.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(74.504f, 21.064f, -383.503f), 10.500f),   // 7.2_rock, was 10.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(68.408f, 21.460f, -384.534f), 10.800f),   // 7.2_rock, was 10.7 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(68.430f, 23.954f, -392.740f), 10.800f),   // 7.2_rock, was 13.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(84.334f, 15.204f, -351.437f), 10.500f),   // 7.2_rock, was 4.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(71.719f, 13.914f, -345.878f), 10.800f),   // 7.2_rock, was 3.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(75.791f, 15.587f, -354.490f), 10.500f),   // 7.2_rock, was 5.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(45.822f, 32.424f, -142.753f), 10.800f),   // 7.2_rock, was 21.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(49.615f, 31.261f, -147.175f), 10.800f),   // 7.2_rock, was 20.5 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(50.242f, 84.632f, -449.045f), 11.041f),   // 7.2_rock, was 73.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(48.702f, 84.632f, -441.294f), 11.041f),   // 7.2_rock, was 73.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(47.498f, 84.632f, -450.319f), 23.058f),   // 7.2_rock, was 61.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(55.106f, 84.632f, -450.963f), 11.041f),   // 7.2_rock, was 73.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(73.908f, 84.632f, -451.348f), 10.554f),   // 7.2_rock, was 74.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(70.045f, 84.632f, -437.047f), 10.800f),   // 7.2_rock, was 73.8 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(48.362f, 84.632f, -445.283f), 11.041f),   // 7.2_rock, was 73.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(153.548f, 46.469f, -431.982f), 23.165f),   // 7.2_rock, was 23.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(141.375f, 46.469f, -444.851f), 23.165f),   // 7.2_rock, was 23.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(81.819f, 18.817f, -688.431f), 10.500f),   // 7.2_rock, was 8.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(84.784f, 31.208f, -723.833f), 11.457f),   // 7.2_rock, was 19.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(87.679f, 33.168f, -729.688f), 13.192f),   // 7.2_rock, was 20.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(71.028f, 30.216f, -560.131f), 10.800f),   // 7.2_rock, was 19.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(79.999f, 27.622f, -563.322f), 10.500f),   // 7.2_rock, was 17.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(79.269f, 18.182f, -599.432f), 10.500f),   // 7.2_rock, was 7.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(86.157f, 21.021f, -383.353f), 10.593f),   // 7.2_rock, was 10.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(78.822f, 20.274f, -380.399f), 10.500f),   // 7.2_rock, was 9.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(83.574f, 14.944f, -347.957f), 10.500f),   // 7.2_rock, was 4.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(92.342f, 14.816f, -345.737f), 10.800f),   // 7.2_rock, was 4.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(88.674f, 15.631f, -355.682f), 10.800f),   // 7.2_rock, was 4.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(68.987f, 15.594f, -355.557f), 10.806f),   // 7.2_rock, was 4.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(42.592f, 22.561f, -330.011f), 10.800f),   // 7.2_rock, was 11.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(46.954f, 21.417f, -296.035f), 10.800f),   // 7.2_rock, was 10.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(54.860f, 23.503f, -303.297f), 10.800f),   // 7.2_rock, was 12.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(51.465f, 24.348f, -329.986f), 10.800f),   // 7.2_rock, was 13.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(46.425f, 23.711f, -336.193f), 11.257f),   // 7.2_rock, was 12.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(62.397f, 24.679f, -297.237f), 10.800f),   // 7.2_rock, was 13.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(57.355f, 19.974f, -279.337f), 10.800f),   // 7.2_rock, was 9.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(55.754f, 21.091f, -269.897f), 10.800f),   // 7.2_rock, was 10.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(55.281f, 24.194f, -249.098f), 10.800f),   // 7.2_rock, was 13.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(58.552f, 26.689f, -236.594f), 10.800f),   // 7.2_rock, was 15.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(26.320f, 35.643f, -147.570f), 10.800f),   // 7.2_rock, was 24.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(39.655f, 31.367f, -165.867f), 10.800f),   // 7.2_rock, was 20.6 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(35.023f, 34.505f, -142.825f), 10.800f),   // 7.2_rock, was 23.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(19.006f, 34.494f, -131.399f), 10.800f),   // 7.2_rock, was 23.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-8.031f, 22.262f, -120.421f), 10.800f),   // 7.2_rock, was 11.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-5.025f, 18.706f, -109.803f), 10.800f),   // 7.2_rock, was 7.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-19.316f, 14.606f, -104.982f), 10.800f),   // 7.2_rock, was 3.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-31.479f, 28.580f, -93.379f), 10.500f),   // 7.2_rock, was 18.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-54.166f, 18.637f, -62.818f), 10.169f),   // 7.2_rock, was 8.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-55.624f, 17.691f, -54.103f), 10.483f),   // 7.2_rock, was 7.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-31.984f, 27.990f, -84.574f), 10.823f),   // 7.2_rock, was 17.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-109.896f, 26.428f, -73.329f), 10.595f),   // 7.2_rock, was 15.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-104.327f, 21.119f, -64.636f), 10.083f),   // 7.2_rock, was 11.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-100.064f, 20.781f, -69.620f), 9.323f),   // 7.2_rock, was 11.5 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-156.078f, 32.265f, -24.465f), 13.160f),   // 7.2_rock, was 19.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-165.418f, 31.894f, -22.754f), 13.062f),   // 7.2_rock, was 18.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-298.163f, 32.294f, -6.489f), 11.089f),   // 7.2_rock, was 21.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-322.983f, 15.482f, -19.471f), 10.125f),   // 7.2_rock, was 5.4 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-364.155f, 14.932f, -24.962f), 9.633f),   // 7.2_rock, was 5.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-411.784f, 35.896f, -45.120f), 9.935f),   // 7.2_rock, was 26.0 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(-414.661f, 35.896f, -38.380f), 9.684f),   // 7.2_rock, was 26.2 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(16.649f, 39.573f, -302.608f), 10.800f),   // 7.2_rock, was 28.8 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(7.975f, 39.192f, -303.969f), 10.800f),   // 7.2_rock, was 28.4 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(10.910f, 47.721f, -547.009f), 10.800f),   // 7.2_rock, was 36.9 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(8.889f, 47.093f, -556.723f), 10.800f),   // 7.2_rock, was 36.3 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(166.074f, 47.702f, -638.356f), 10.800f),   // 7.2_rock, was 36.9 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(158.985f, 47.412f, -629.859f), 10.800f),   // 7.2_rock, was 36.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(166.156f, 47.873f, -631.627f), 10.800f),   // 7.2_rock, was 37.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(163.951f, 46.432f, -641.627f), 10.800f),   // 7.2_rock, was 35.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(160.189f, 47.351f, -635.263f), 10.800f),   // 7.2_rock, was 36.6 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(154.550f, 25.536f, -636.987f), 10.800f),   // 7.2_rock, was 14.7 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(125.328f, 23.874f, -116.477f), 10.800f),   // 7.2_rock, was 13.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(108.418f, 23.874f, -115.820f), 10.800f),   // 7.2_rock, was 13.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(106.035f, 23.874f, -109.973f), 10.800f),   // 7.2_rock, was 13.1 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(108.613f, 23.874f, -110.394f), 10.800f),   // 7.2_rock, was 13.1 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(28.970f, 31.827f, -189.142f), 10.800f),   // 7.2_rock, was 21.0 m up
-                    new Drop("m5f2_t0_roc03.mdl", new Vector3(149.641f, 46.469f, -438.448f), 23.165f),   // 7.2_rock, was 23.3 m up
-                    new Drop("m5f2_t0_roc03.mdl", new Vector3(140.357f, 46.469f, -429.829f), 23.165f),   // 7.2_rock, was 23.3 m up
-                    new Drop("m5f2_t0_roc01.mdl", new Vector3(168.278f, 46.538f, -433.545f), 23.165f),   // 7.2_rock, was 23.4 m up
-                    new Drop("m5f2_t0_roc03.mdl", new Vector3(167.603f, 46.530f, -435.360f), 23.165f),   // 7.2_rock, was 23.4 m up
-                    new Drop("m5f2_t0_roc02.mdl", new Vector3(135.286f, 46.521f, -450.111f), 23.165f),   // 7.2_rock, was 23.4 m up
-                    new Drop("m5f2_t0_roc03.mdl", new Vector3(135.759f, 46.539f, -448.692f), 23.165f),   // 7.2_rock, was 23.4 m up
-                    new Drop("m5f2_q1_car00.mdl", new Vector3(118.312f, 13.970f, -183.477f), 10.800f),   // m5f2_car, was 3.2 m up
-                    new Drop("m5f2_q1_car00.mdl", new Vector3(47.368f, 31.875f, -144.858f), 10.800f),   // m5f2_car, was 21.1 m up
+                    // b347 (user: "Some vehicles are half-sunk ... it only affects bus-like ones"): the drop measured height at the origin. The buses
+                    // (car01) lie on their side with the origin (their floor) 1.9 m up, the two car00 on their side / roof likewise; all ten rested
+                    // on the ground and sank by half their width. Their drops are gone; the one car really in the air (2.5 m) is set down by its
+                    // lowest corner.
+                    // b346 (user: "lowering the platform to Y 4.450 ... the entire structure under m5f2_q2_eki00.mdl ... eki01 ... we can keep it
+                    // as-is"): Liminal Station IV is one model; its platform floor (model Y 4.406) goes from 5.148 to 4.450, 0.70 m down, level
+                    // with the closed cars' floors (4.26) to within 0.19 m. The whole station comes down with it (its forecourt paving too).
+                    new Drop("m5f2_q2_eki00.mdl", new Vector3(78.554f, 0.742f, 123.280f), 0.044f),
+                    // b346 (user: "one of the pillars here is leaning ... not aligned to the ground ... a small gap between the ground and the
+                    // base"): the original pier hig18 by the north stub (3.7 deg lean) stood on rubble rocks b345 removed; its base bottom spans
+                    // Y 10.67-11.00 on ground at 10.80. Down 0.22 m, the high side meets the ground.
+                    new Drop("m5f2_q1_hig18.mdl", new Vector3(79.775f, 13.285f, -439.705f), 13.065f),
+                    new Drop("m5f2_q1_car00.mdl", new Vector3(118.312f, 13.970f, -183.477f), 11.470f),   // m5f2_car, was 2.5 m up (lowest corner; b347)
                 },
                 // b339 (user: "shove those two towers somewhere sensible since they are in the way"): every rebuilt building whose
                 // footprint crosses the road band (deck half width 16.2, pylons reach 20.2, + 1.5 m) and stands taller than the deck's
                 // underside is pushed straight away from the road until clear; ones needing over 30 m are cleared instead.
+                // b344: composites. Ruin pieces sharing an origin (stc11 + stc21/22 + stc26) are one building: the intact city builds
+                // stc10 + stc25 + stc20 rows on one origin and heading. They are relaid as one rigid entity (11 such), every rebuilt /
+                // swapped building is set on the drawn terrain (a ruin piece on rubble kept its height: the floating tower east of
+                // Forum Patens), streets are kept fully clear (0.5 m) with a lenient fallback before anything is removed (3 removed).
+                // Road pillars under no deck and roof rubble on rebuilt buildings are removed.
                 // b341 (user: "street spill you can see from map textures - see lighter road vs darker build sites"): the town floor's own
                 // materials give the plan (terrain plates: lod01 = street, cob = block; the platform's u1_tou2 likewise). Every rebuilt /
                 // swapped building that spills onto a street, crowds a neighbour or stands in the road's way is turned square to its
@@ -621,7 +575,67 @@ public static class MapEdits
                 // canal's edge, in front of the platform, plus the inner east diagonal cuts across its curved blocks: those six are hidden.
                 // The outer east diagonal (9032489) stays. New plain box walls: the old line kept west of the platform, one down the
                 // platform's west end, one behind its last street (Z -968) meeting the outer diagonal.
-                HideIds: new uint[] { 8546853, 8546855, 8546856, 9014470, 9037380, 8546857 },
+                // b345 (user: "your filter was too generous ... we need to restore ones near the tertium platform"): b344 hid every
+                // trab0 / trec1 SharedGroup by name, which also took five trec1 cars of the two trains under Tertium (layer m5f2_chika).
+                // The tumbled train is now hidden by id: its six groups on layer m5f2_train (re-placed in Adds).
+                HideIds: new uint[] { 8546853, 8546855, 8546856, 9014470, 9037380, 8546857, 8481117, 8481118, 8481119, 8481120, 8481121, 8481122 },
+                // b345 (user: "let's get rid of all of roc* formations ... rocks gotta go, no matter where they live"): every rock model
+                // in the level (t0_roc01-03 debris, t1_roc01/02 and t1_rock3 formations; 3,390 parts, mostly layer 7.2_rock).
+                HideRx: @"_t[01]_roc\d+\.mdl$|_t1_rock\d+\.mdl$",
+                // b345 (user: "ports in the domed buildings: the shape is half-arc ... two angled brick walls of similar colour ... glued to the
+                // inner side"): n4e5_q1_stc04 (every domed tower) is modelled with a 1.6 m letterbox opening between its collar and its brick
+                // (model Y 29.0-30.65) across two of its twelve faces (126-186 deg, centred 156 deg: north-north-east at yaw 0; the tower is hollow,
+                // so the city shows through). Two flat grey brick panels close it: n4d9_a2_arf38 (single-sided brick plane, 7.7 x 5.5 m clear,
+                // n4d9_a1_stn01 brick, the closest match to the tower's n4e5_q1_stn01), 0.25 m behind each face (apothem 13.64) so its top beam
+                // stays inside the wall, 93% wide so no edge pokes through the next face, the first one turned over so both pillar strips sit
+                // at the outer corners. They ride on every placed stc04 in its own frame.
+                // b348 (user: "a small empty space at the seams ... only seen at a certain angle"): ray test over the opening (126-186 deg, Y
+                // 29.1-30.6, views up to 60 deg off the face): 312 of 3,240 rays saw through at the panel edges from steep angles. 0.14 m nearer
+                // the face (now 0.15 m behind it): none; panel vertices outside the tower's real surface at most 0.115 m (was 0.10), all above
+                // the opening at the corners. Wider panels were worse (0.35-0.5 m out at the outer ends).
+                Patches: new[]
+                {
+                    // b346 (user: "if we can put doors between each cars that's perfect, either using tertium's own ... the red cushions ... let's
+                    // add them in"): Tertium's lounge car (trec2) is the same body with an end door at both ends (tra15: wooden inside, window,
+                    // as at Tertium) and a red cushioned bench (cha01, 16 m along one wall). The closed cars get both doors and a bench on each
+                    // side. The doors carry no collision of their own, so the gangways stay walkable. The runaway cars keep their metal tra16 doors.
+                    new Patch("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", M5 + "m5f2_q2_tra15.mdl", Vector3.Zero, Vector3.Zero, Vector3.One, "closed car: end door"),
+                    new Patch("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", M5 + "m5f2_q2_tra15.mdl", Vector3.Zero, new Vector3(0f, MathF.PI, 0f), Vector3.One, "closed car: other end door"),
+                    new Patch("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", M5 + "m5f2_q2_cha01.mdl", Vector3.Zero, Vector3.Zero, Vector3.One, "closed car: red bench"),
+                    new Patch("bg/ex4/02_mid_m5/shared/for_bg/sgbg_m5f2_q2_trec0.sgb", M5 + "m5f2_q2_cha01.mdl", Vector3.Zero, new Vector3(0f, MathF.PI, 0f), Vector3.One, "closed car: red bench, other side"),
+                    new Patch(N4 + "n4e5_q1_stc04.mdl", "bg/ex3/01_nvt_n4/dun/n4d9/bgparts/n4d9_a2_arf38.mdl", new Vector3(8.567f, 27.600f, -10.421f), new Vector3(3.14159f, 5.60251f, 0.00000f), new Vector3(0.93f, 1f, 1f), "domed tower gap: face 126-156 deg"),
+                    new Patch(N4 + "n4e5_q1_stc04.mdl", "bg/ex3/01_nvt_n4/dun/n4d9/bgparts/n4d9_a2_arf38.mdl", new Vector3(2.012f, 35.000f, -13.339f), new Vector3(0.00000f, 2.98451f, 0.00000f), new Vector3(0.93f, 1f, 1f), "domed tower gap: face 156-186 deg"),
+                },
+                // b345 (user: "a dynamic light ... that pops in depending on time of day for the forelights of both locomotives"): a copy of the
+                // factory floodlight (spot, warm white, range 60) at each locomotive's nose, aimed along the track and slightly down, at a fifth
+                // of its power; and a copy of Tertium's platform light inside each closed car. All lit 18:00-06:00 Eorzea time only.
+                Lights: new[]
+                {
+                    // b346 (user: "let's make it very bright, like a real one ... the headlight doesn't shine"): the beam now leaves the lamp glass
+                    // (tra00 q5_gls01a, local Y 7.47-8.10, Z 17.6-17.9: world Y 9.43 with the locomotive at 1.64), 0.4 m ahead of it, at 1.5x
+                    // (was 0.2x), pitched 0.15 rad so it reaches the rails about 50 m out; and a copy of Tertium's platform point light 0.1 m in
+                    // front of the glass at 2x lights the lamp and the nose around it, so the lamp itself reads as lit.
+                    // b347 (user: "increase the luminosity for the cone x2 and ... make it 1/3 longer ... the headlight needs to have a very bright glow"):
+                    // beam 3x (was 1.5x, +100%) with 1.33x reach (new LightAdd.Reach scales Range and MaxRange); lamp glow 8x (was 2x, +300%) at
+                    // half reach, so the light piles up on the lamp and the glass instead of washing the whole nose.
+                    new LightAdd(8902812, new Vector3(-16.94f, 9.43f, 124.42f), new Vector3(0.15f, -1.5708f, 0f), 3f, true, "headlight beam, west locomotive", 1.333f),
+                    new LightAdd(8902812, new Vector3(174.14f, 9.43f, 124.42f), new Vector3(0.15f, 1.5708f, 0f), 3f, true, "headlight beam, east locomotive", 1.333f),
+                    new LightAdd(8949757, new Vector3(-16.64f, 9.43f, 124.42f), Vector3.Zero, 8f, true, "headlight lamp glow, west locomotive", 0.5f),
+                    new LightAdd(8949757, new Vector3(173.84f, 9.43f, 124.42f), Vector3.Zero, 8f, true, "headlight lamp glow, east locomotive", 0.5f),
+                    new LightAdd(8949757, new Vector3(63.72f, 6.67f, 124.42f), Vector3.Zero, 1f, true, "inside closed car 3"),
+                    new LightAdd(8949757, new Vector3(92.98f, 6.67f, 124.42f), Vector3.Zero, 1f, true, "inside closed car 4"),
+                },
+                // b349 (user: "the lamp has a grafted caged lamp. Let's remove it ... like in the magitek snowcrawler vehicle mod ... a proper glow
+                // lamp"): the Snowcraft mod's headlamps are the beam cone and flare of the housing Indirect Stand Lighting effect (furniture 454).
+                // Here the game's own file is played as a free-standing effect (no mod file): its beam emitter sits at (0, 2.3, 0.081) in the
+                // effect's space, aimed 36 deg down along +Z (emitter Rot X 2.199), the flare at the same point. Played at 2x (lens radius 0.33 /
+                // cone base 0.17, as the mod sizes it), pitched up 0.478 rad so the cone leaves 8.6 deg down, with that point on the lamp glass.
+                Effects: new[]
+                {
+                    new VfxAdd("bgcommon/hou/common/vfx_hou_ind1/eff/igene_0454_y.avfx", new Vector3(-16.55f, 9.43f, 124.42f), new Vector3(-0.478f, -1.5708f, 0f), 2f, new Vector3(0f, 2.3f, 0.081f), true, "headlamp beam and flare, west locomotive"),
+                    new VfxAdd("bgcommon/hou/common/vfx_hou_ind1/eff/igene_0454_y.avfx", new Vector3(173.75f, 9.43f, 124.42f), new Vector3(-0.478f, 1.5708f, 0f), 2f, new Vector3(0f, 2.3f, 0.081f), true, "headlamp beam and flare, east locomotive"),
+                },
+
                 // b342 (user: "The elevation of the platform over the canal is exactly 46.168. This is should be collision mesh Y of the
                 // walkable surface"): the tou2 floor is a backdrop part (layer m5f2_enkei) with no collision. Its street + block cells
                 // (1 m raster, down to Z -962, in front of the backdrop buildings) are covered by 4 m cells merged into rectangles:
@@ -629,75 +643,119 @@ public static class MapEdits
                 // b343: the floor and walls reach the western section (back row to Z -990, a step at X -425); and (user: "for the
                 // promenade parapet, its buckles and the pillars we should have block colliders too") the canal wall's parapet runs
                 // (q0_stc02/03), buttresses (q0_stc01) and spires (q0_stc04/05) along the platform are boxed from their model bounds.
+                // b353 (user: "pop the world end of the wall on a bend here to allow us to use the entire platform"): east of X 317 the boundary
+                // moves from the straight wall at Z -968 to the platform's second wall, the backdrop row u1_stc01/02 curving from (356, -992) to
+                // (676, -1122) (a box flush with each front), then down at the bend to the line of the game's diagonal end-of-world wall 8546857
+                // and along it to the map's east edge (X 814). The strip gained gets floor boxes and platform houses (7 new; 2 near the old
+                // wall became one stc50; the other 107 unchanged).
                 Boxes: new[]
                 {
+                    new BoxProp(new Vector3(700.00f, 45.668f, -1066.00f), new Vector3(8.25f, 0.50f, 22.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(690.00f, 45.668f, -1056.00f), new Vector3(2.25f, 0.50f, 28.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(714.00f, 45.668f, -1070.00f), new Vector3(6.25f, 0.50f, 14.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(686.00f, 45.668f, -1050.00f), new Vector3(2.25f, 0.50f, 26.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(682.00f, 45.668f, -1044.00f), new Vector3(2.25f, 0.50f, 24.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(640.00f, 45.668f, -1022.00f), new Vector3(4.25f, 0.50f, 42.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(632.00f, 45.668f, -1016.00f), new Vector3(4.25f, 0.50f, 44.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(662.00f, 45.668f, -1038.00f), new Vector3(18.25f, 0.50f, 22.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(620.00f, 45.668f, -1010.00f), new Vector3(8.25f, 0.50f, 46.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(712.00f, 45.668f, -1054.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(602.00f, 45.668f, -998.00f), new Vector3(10.25f, 0.50f, 54.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(710.00f, 45.668f, -1050.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(590.00f, 45.668f, -986.00f), new Vector3(2.25f, 0.50f, 62.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(584.00f, 45.668f, -982.00f), new Vector3(4.25f, 0.50f, 62.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(698.00f, 45.668f, -1042.00f), new Vector3(6.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(576.00f, 45.668f, -976.00f), new Vector3(4.25f, 0.50f, 64.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(696.00f, 45.668f, -1038.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(568.00f, 45.668f, -970.00f), new Vector3(4.25f, 0.50f, 66.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(694.00f, 45.668f, -1034.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(556.00f, 45.668f, -964.00f), new Vector3(8.25f, 0.50f, 68.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(542.00f, 45.668f, -954.00f), new Vector3(6.25f, 0.50f, 74.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(530.00f, 45.668f, -946.00f), new Vector3(6.25f, 0.50f, 78.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(518.00f, 45.668f, -940.00f), new Vector3(6.25f, 0.50f, 80.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(506.00f, 45.668f, -932.00f), new Vector3(6.25f, 0.50f, 84.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(660.00f, 45.668f, -1014.00f), new Vector3(16.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(496.00f, 45.668f, -926.00f), new Vector3(4.25f, 0.50f, 86.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(658.00f, 45.668f, -1010.00f), new Vector3(14.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(488.00f, 45.668f, -922.00f), new Vector3(4.25f, 0.50f, 86.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(656.00f, 45.668f, -1006.00f), new Vector3(12.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(476.00f, 45.668f, -916.00f), new Vector3(8.25f, 0.50f, 88.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(654.00f, 45.668f, -1002.00f), new Vector3(10.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(460.00f, 45.668f, -910.00f), new Vector3(8.25f, 0.50f, 90.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(652.00f, 45.668f, -998.00f), new Vector3(8.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(446.00f, 45.668f, -904.00f), new Vector3(6.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(650.00f, 45.668f, -994.00f), new Vector3(6.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(434.00f, 45.668f, -900.00f), new Vector3(6.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(648.00f, 45.668f, -990.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(426.00f, 45.668f, -894.00f), new Vector3(2.25f, 0.50f, 94.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(646.00f, 45.668f, -986.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(422.00f, 45.668f, -892.00f), new Vector3(2.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-450.00f, 45.668f, -878.00f), new Vector3(26.25f, 0.50f, 102.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(416.00f, 45.668f, -888.00f), new Vector3(4.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(638.00f, 45.668f, -978.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-534.00f, 45.668f, -876.00f), new Vector3(58.25f, 0.50f, 100.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(380.00f, 45.668f, -882.00f), new Vector3(4.25f, 0.50f, 94.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(410.00f, 45.668f, -884.00f), new Vector3(2.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(370.00f, 45.668f, -878.00f), new Vector3(6.25f, 0.50f, 94.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(396.00f, 45.668f, -882.00f), new Vector3(12.25f, 0.50f, 90.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(630.00f, 45.668f, -970.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(358.00f, 45.668f, -876.00f), new Vector3(6.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-404.00f, 45.668f, -870.00f), new Vector3(20.25f, 0.50f, 94.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(480.00f, 45.668f, -962.00f), new Vector3(144.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(344.00f, 45.668f, -872.00f), new Vector3(8.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(618.00f, 45.668f, -962.00f), new Vector3(6.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-380.00f, 45.668f, -868.00f), new Vector3(4.25f, 0.50f, 92.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(470.00f, 45.668f, -956.00f), new Vector3(150.25f, 0.50f, 4.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(328.00f, 45.668f, -870.00f), new Vector3(8.25f, 0.50f, 90.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(616.00f, 45.668f, -956.00f), new Vector3(4.25f, 0.50f, 4.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-346.00f, 45.668f, -866.00f), new Vector3(30.25f, 0.50f, 90.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(304.00f, 45.668f, -868.00f), new Vector3(16.25f, 0.50f, 88.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-14.00f, 45.668f, -864.00f), new Vector3(302.25f, 0.50f, 88.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(468.00f, 45.668f, -950.00f), new Vector3(148.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(466.00f, 45.668f, -946.00f), new Vector3(146.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(464.00f, 45.668f, -942.00f), new Vector3(144.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(462.00f, 45.668f, -938.00f), new Vector3(142.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(460.00f, 45.668f, -934.00f), new Vector3(140.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(458.00f, 45.668f, -930.00f), new Vector3(138.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(456.00f, 45.668f, -926.00f), new Vector3(136.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(454.00f, 45.668f, -922.00f), new Vector3(134.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(452.00f, 45.668f, -918.00f), new Vector3(132.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(450.00f, 45.668f, -914.00f), new Vector3(130.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(448.00f, 45.668f, -910.00f), new Vector3(128.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(446.00f, 45.668f, -906.00f), new Vector3(126.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(444.00f, 45.668f, -902.00f), new Vector3(124.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(442.00f, 45.668f, -898.00f), new Vector3(122.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(440.00f, 45.668f, -894.00f), new Vector3(120.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(438.00f, 45.668f, -890.00f), new Vector3(118.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(436.00f, 45.668f, -886.00f), new Vector3(116.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(434.00f, 45.668f, -882.00f), new Vector3(114.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(432.00f, 45.668f, -878.00f), new Vector3(112.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(430.00f, 45.668f, -874.00f), new Vector3(110.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(428.00f, 45.668f, -870.00f), new Vector3(108.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(426.00f, 45.668f, -866.00f), new Vector3(106.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(422.00f, 45.668f, -862.00f), new Vector3(102.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(420.00f, 45.668f, -858.00f), new Vector3(100.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(418.00f, 45.668f, -854.00f), new Vector3(98.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(416.00f, 45.668f, -850.00f), new Vector3(96.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(412.00f, 45.668f, -846.00f), new Vector3(92.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(410.00f, 45.668f, -842.00f), new Vector3(90.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(408.00f, 45.668f, -838.00f), new Vector3(88.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(404.00f, 45.668f, -834.00f), new Vector3(84.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(402.00f, 45.668f, -830.00f), new Vector3(82.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(614.00f, 45.668f, -950.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(600.00f, 45.668f, -942.00f), new Vector3(8.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(598.00f, 45.668f, -938.00f), new Vector3(6.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(596.00f, 45.668f, -934.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(594.00f, 45.668f, -930.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(582.00f, 45.668f, -918.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(574.00f, 45.668f, -910.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(566.00f, 45.668f, -902.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(554.00f, 45.668f, -894.00f), new Vector3(6.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(552.00f, 45.668f, -890.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(550.00f, 45.668f, -886.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(540.00f, 45.668f, -878.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(538.00f, 45.668f, -874.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(528.00f, 45.668f, -866.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(516.00f, 45.668f, -858.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(514.00f, 45.668f, -854.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(502.00f, 45.668f, -846.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(494.00f, 45.668f, -838.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(486.00f, 45.668f, -834.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-620.00f, 45.668f, -802.00f), new Vector3(28.25f, 0.50f, 26.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(398.00f, 45.668f, -826.00f), new Vector3(78.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(472.00f, 45.668f, -826.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-652.00f, 45.668f, -800.00f), new Vector3(4.25f, 0.50f, 24.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(394.00f, 45.668f, -822.00f), new Vector3(74.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-662.00f, 45.668f, -798.00f), new Vector3(6.25f, 0.50f, 22.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(390.00f, 45.668f, -818.00f), new Vector3(70.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(456.00f, 45.668f, -818.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-672.00f, 45.668f, -796.00f), new Vector3(4.25f, 0.50f, 20.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(386.00f, 45.668f, -814.00f), new Vector3(66.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-682.00f, 45.668f, -794.00f), new Vector3(6.25f, 0.50f, 18.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(382.00f, 45.668f, -810.00f), new Vector3(62.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(442.00f, 45.668f, -810.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-694.00f, 45.668f, -792.00f), new Vector3(6.25f, 0.50f, 16.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(378.00f, 45.668f, -806.00f), new Vector3(58.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(432.00f, 45.668f, -806.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-704.00f, 45.668f, -790.00f), new Vector3(4.25f, 0.50f, 14.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(374.00f, 45.668f, -802.00f), new Vector3(54.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-736.00f, 45.668f, -788.00f), new Vector3(28.25f, 0.50f, 12.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(370.00f, 45.668f, -798.00f), new Vector3(50.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(366.00f, 45.668f, -794.00f), new Vector3(46.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(360.00f, 45.668f, -790.00f), new Vector3(40.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(350.00f, 45.668f, -786.00f), new Vector3(30.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(392.00f, 45.668f, -790.00f), new Vector3(8.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
+                    new BoxProp(new Vector3(378.00f, 45.668f, -786.00f), new Vector3(2.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-766.00f, 45.668f, -780.00f), new Vector3(2.25f, 0.50f, 4.25f), 0.0000f, "platform floor"),
-                    new BoxProp(new Vector3(336.00f, 45.668f, -782.00f), new Vector3(16.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(292.00f, 45.668f, -778.00f), new Vector3(4.25f, 0.50f, 2.25f), 0.0000f, "platform floor"),
                     new BoxProp(new Vector3(-826.20f, 154.000f, -781.00f), new Vector3(56.20f, 180.00f, 5.00f), 0.0000f, "old north boundary, west of the platform"),
                     new BoxProp(new Vector3(-770.00f, 154.000f, -887.50f), new Vector3(5.00f, 180.00f, 106.50f), 0.0000f, "new boundary: platform west end"),
                     new BoxProp(new Vector3(-597.50f, 154.000f, -994.00f), new Vector3(177.50f, 180.00f, 5.00f), 0.0000f, "new boundary: behind the western blocks"),
                     new BoxProp(new Vector3(-425.00f, 154.000f, -981.00f), new Vector3(5.00f, 180.00f, 18.00f), 0.0000f, "new boundary: step"),
-                    new BoxProp(new Vector3(182.50f, 154.000f, -968.00f), new Vector3(607.50f, 180.00f, 5.00f), 0.0000f, "new boundary: behind the platform"),
+                    new BoxProp(new Vector3(-54.00f, 154.000f, -968.00f), new Vector3(373.00f, 180.00f, 5.00f), 0.0000f, "new boundary: behind the platform"),
+                    new BoxProp(new Vector3(360.15f, 154.000f, -982.26f), new Vector3(46.00f, 180.00f, 5.00f), 0.1300f, "new boundary: second wall"),
+                    new BoxProp(new Vector3(447.10f, 154.000f, -1002.72f), new Vector3(46.00f, 180.00f, 5.00f), 0.2300f, "new boundary: second wall"),
+                    new BoxProp(new Vector3(532.00f, 154.000f, -1030.27f), new Vector3(46.00f, 180.00f, 5.00f), 0.3300f, "new boundary: second wall"),
+                    new BoxProp(new Vector3(610.83f, 154.000f, -1066.87f), new Vector3(46.00f, 180.00f, 5.00f), 0.5600f, "new boundary: second wall"),
+                    new BoxProp(new Vector3(684.98f, 154.000f, -1116.39f), new Vector3(46.00f, 180.00f, 5.00f), 0.7400f, "new boundary: second wall"),
+                    new BoxProp(new Vector3(725.18f, 154.000f, -1101.66f), new Vector3(5.00f, 180.00f, 46.01f), 0.0000f, "new boundary: the bend down to the diagonal"),
+                    new BoxProp(new Vector3(767.59f, 154.000f, -1106.56f), new Vector3(71.28f, 180.00f, 5.00f), 0.7800f, "new boundary: diagonal end-of-world line to the east edge"),
                     new BoxProp(new Vector3(16.00f, 29.443f, -775.95f), new Vector3(32.00f, 18.66f, 5.50f), 0.0000f, "q0_stc02 (parapet line)"),
                     new BoxProp(new Vector3(-48.00f, 29.443f, -775.95f), new Vector3(32.00f, 18.66f, 5.50f), 0.0000f, "q0_stc02 (parapet line)"),
                     new BoxProp(new Vector3(144.00f, 29.443f, -775.95f), new Vector3(32.00f, 18.66f, 5.50f), 0.0000f, "q0_stc02 (parapet line)"),
@@ -754,111 +812,148 @@ public static class MapEdits
                 },
                 Nudges: new[]
                 {
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-145.14f, 10.68f, -250.29f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.8477f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(330.42f, 10.68f, -217.62f), new Vector3(0.00f, 0.00f, 0.00f), false, 5.4978f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(433.36f, 10.72f, -396.96f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(304.43f, 10.66f, -692.13f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(0.75f, 10.72f, -643.57f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-93.64f, 10.70f, -643.67f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stcc0.mdl", new Vector3(67.49f, 10.80f, -328.93f), Vector3.Zero, true),   // b345 (user: "WHAT IS IT ILLUMINATING?"): lamp under the road deck, 7.4 m off its centre line
+                    new Nudge("m5f2_q1_stcc0.mdl", new Vector3(70.89f, 11.00f, -662.63f), Vector3.Zero, true),   // b345: park lamp under the south rise, 9.7 m off its centre line
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(3.04f, 10.91f, -264.82f), new Vector3(-0.00f, -0.11f, 0.00f), false, 1.1186f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(3.04f, 10.91f, -264.82f), new Vector3(-0.00f, -0.11f, 0.00f), false, 1.1186f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(3.04f, 10.91f, -264.82f), new Vector3(0.00f, -0.11f, 0.00f), false, 1.1186f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(170.61f, 10.44f, -140.94f), new Vector3(-0.00f, 0.36f, -0.00f), false, -2.1240f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(170.61f, 10.44f, -140.94f), new Vector3(-0.00f, 0.36f, 0.00f), false, -2.1240f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(170.61f, 10.28f, -140.94f), new Vector3(0.00f, 0.52f, 0.00f), false, -2.1240f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(306.55f, 10.80f, -615.70f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(306.55f, 10.80f, -615.70f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(306.55f, 11.03f, -615.70f), new Vector3(0.00f, -0.23f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(-171.70f, 10.80f, -495.93f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-171.70f, 10.66f, -495.93f), new Vector3(0.00f, 0.14f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-171.70f, 11.62f, -495.93f), new Vector3(0.00f, -0.82f, -0.00f), false, 4.7124f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-145.14f, 10.68f, -250.29f), new Vector3(0.00f, 0.12f, 0.00f), false, 0.8477f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(330.42f, 10.68f, -217.62f), new Vector3(0.00f, 0.12f, 0.00f), false, 5.4978f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(433.36f, 10.72f, -396.96f), new Vector3(0.00f, 0.08f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(304.43f, 10.66f, -692.13f), new Vector3(0.00f, 0.10f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(241.43f, 10.03f, -627.27f), new Vector3(0.00f, 0.77f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(0.75f, 10.72f, -643.57f), new Vector3(0.00f, 0.08f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-93.64f, 10.70f, -643.67f), new Vector3(0.00f, 0.10f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc50, set square to its street
                     new Nudge("m5f2_q1_stc51.mdl", new Vector3(-181.62f, 10.80f, -695.05f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-246.96f, 10.81f, -529.49f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.2038f),   // -> m5f2_q1_stc50, set square to its street
-                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(-46.32f, 10.93f, -222.40f), new Vector3(2.00f, 0.00f, 1.00f), false, -0.2891f),   // -> n4e5_q1_stc04, set square to its street
-                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(11.87f, 10.70f, -297.13f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.7019f),   // -> n4e5_q1_stc04, set square to its street
-                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(-105.28f, 12.38f, -384.34f), new Vector3(0.00f, 0.00f, 11.00f), false, 3.7754f),   // -> n4e5_q1_stc04, set square to its street
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(-246.96f, 10.81f, -529.49f), new Vector3(0.00f, -0.01f, 0.00f), false, -0.2038f),   // -> m5f2_q1_stc50, set square to its street
+                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(-46.32f, 10.93f, -222.40f), new Vector3(2.00f, -0.13f, 1.00f), false, -0.2891f),   // -> n4e5_q1_stc04, set square to its street
+                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(-105.28f, 12.38f, -384.34f), new Vector3(0.00f, -1.58f, 11.00f), false, 3.7754f),   // -> n4e5_q1_stc04, set square to its street
                     new Nudge("m5f2_q1_stc41.mdl", new Vector3(294.49f, 10.80f, -275.32f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.7854f),   // -> n4e5_q1_stc04, set square to its street
-                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(169.06f, 17.08f, -199.81f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.0647f),   // -> n4e5_q1_stc04, set square to its street
-                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(225.87f, 21.33f, -298.93f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.5003f),   // -> n4e5_q1_stc04, set square to its street
+                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(169.06f, 17.08f, -199.81f), new Vector3(0.00f, -6.28f, 0.00f), false, -0.0647f),   // -> n4e5_q1_stc04, set square to its street
+                    new Nudge("m5f2_q1_stc32.mdl", new Vector3(225.87f, 21.33f, -298.93f), new Vector3(0.00f, -10.49f, 0.00f), false, 0.5003f),   // -> n4e5_q1_stc04, set square to its street
                     new Nudge("m5f2_q1_stc41.mdl", new Vector3(443.34f, 10.80f, -431.50f), new Vector3(0.00f, 0.00f, -2.00f), false, 0.0000f),   // -> n4e5_q1_stc04, set square to its street
                     new Nudge("m5f2_q1_stc32.mdl", new Vector3(-206.77f, 10.80f, -485.74f), new Vector3(-10.00f, 0.00f, 18.00f), false, 0.0000f),   // -> n4e5_q1_stc04, set square to its street
-                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(-169.15f, 10.44f, -323.55f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.4308f),   // -> n4e5_q1_stc08, set square to its street
-                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(232.90f, 7.49f, -336.06f), new Vector3(0.00f, 0.00f, -2.00f), false, 0.4049f),   // -> n4e5_q1_stc08, set square to its street
-                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(164.03f, 10.47f, -633.64f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> n4e5_q1_stc08, set square to its street
-                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(9.18f, 10.26f, -550.87f), new Vector3(0.00f, 0.00f, 0.00f), false, 6.2832f),   // -> n4e5_q1_stc08, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-144.47f, 10.65f, -160.58f), new Vector3(7.00f, 0.00f, 3.00f), false, -0.3109f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-67.43f, 10.78f, -161.89f), new Vector3(5.00f, 0.00f, -29.00f), false, 2.7805f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-157.43f, 10.49f, -172.96f), new Vector3(-3.00f, 0.00f, 5.00f), false, -1.8926f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(39.68f, 10.72f, -241.42f), new Vector3(-26.00f, 0.00f, -26.00f), false, 1.4358f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(44.64f, 10.67f, -209.44f), new Vector3(-15.00f, 0.00f, 12.00f), false, -1.6849f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(170.61f, 10.28f, -140.94f), new Vector3(0.00f, 0.00f, 0.00f), false, -2.1240f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(175.41f, 10.21f, -195.87f), new Vector3(0.00f, 0.00f, 0.00f), false, 3.3282f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(316.52f, 10.79f, -206.66f), new Vector3(4.00f, 0.00f, 5.00f), false, 3.8979f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.3661f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(463.55f, 10.37f, -229.10f), new Vector3(2.00f, 0.00f, -9.00f), false, 0.8983f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.4163f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(435.08f, 10.80f, -325.09f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(438.28f, 10.80f, -380.09f), new Vector3(0.00f, 0.00f, 6.00f), false, 3.1416f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(-169.15f, 10.44f, -323.55f), new Vector3(0.00f, 0.36f, 0.00f), false, 0.4308f),   // -> n4e5_q1_stc08, set square to its street
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(232.90f, 7.49f, -336.06f), new Vector3(0.00f, 3.73f, -2.00f), false, 0.4049f),   // -> n4e5_q1_stc08, set square to its street
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(164.03f, 10.47f, -633.64f), new Vector3(0.00f, 0.33f, 0.00f), false, 1.5708f),   // -> n4e5_q1_stc08, set square to its street
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(9.18f, 10.26f, -550.87f), new Vector3(0.00f, 0.54f, 0.00f), false, 6.2832f),   // -> n4e5_q1_stc08, set square to its street
+                    // b347 (user: "there's an empty pedestal ... a tower from Palatium novum ... let's put it back ... align it to the platform"): this
+                    // stc81 stands on the stepped pedestal stc82 (+ four stc83 stairs, origin (-263.85, 10.56, -425.63), top Y 16.52). b344's relayout
+                    // read the 5.65 m pedestal as rubble, set it on the street and moved it 40 m into a block. Back on its own origin, on the pedestal
+                    // top (n4e5_q1_stc08 has stc81's footprint and its base at model Y 0).
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(-263.87f, 16.45f, -425.21f), new Vector3(0.00f, 0.07f, 0.00f), false, -3.1416f),   // -> n4e5_q1_stc08, on its pedestal
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(435.08f, 10.80f, -325.09f), new Vector3(0.00f, -0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(435.08f, 10.80f, -325.09f), new Vector3(-0.00f, -0.00f, -0.00f), false, 0.0000f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-144.47f, 10.65f, -160.58f), new Vector3(7.00f, 0.15f, 3.00f), false, -0.3109f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-157.43f, 10.49f, -172.96f), new Vector3(-3.00f, 0.31f, 5.00f), false, -1.8926f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(39.68f, 10.72f, -241.42f), new Vector3(14.00f, 0.08f, -31.00f), false, 1.4358f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(44.64f, 10.67f, -209.44f), new Vector3(-15.00f, 0.13f, 12.00f), false, -1.6849f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(175.41f, 10.21f, -195.87f), new Vector3(-3.00f, 0.59f, 0.00f), false, 1.7574f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(316.52f, 10.79f, -206.66f), new Vector3(4.00f, 0.01f, 5.00f), false, 3.8979f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(463.55f, 10.37f, -229.10f), new Vector3(2.00f, 2.02f, -9.00f), false, 0.8983f),   // -> m5f2_q1_stc20, set square to its street
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(438.28f, 10.80f, -380.09f), new Vector3(-1.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc20, set square to its street
                     new Nudge("m5f2_q1_stc22.mdl", new Vector3(341.50f, 10.50f, -674.72f), new Vector3(3.00f, 0.00f, 0.00f), false, 6.2832f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(306.55f, 10.80f, -615.70f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc20, set square to its street
                     new Nudge("m5f2_q1_stc21.mdl", new Vector3(12.00f, 10.79f, -587.31f), new Vector3(0.00f, 0.00f, 2.00f), false, 6.2832f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-328.57f, 10.73f, -706.01f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.5326f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-288.67f, 10.80f, -341.68f), new Vector3(0.00f, 0.00f, 0.00f), false, 3.1416f),   // -> m5f2_q1_stc20, set square to its street
-                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-171.70f, 10.66f, -495.93f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc20, set square to its street
                     new Nudge("m5f2_q1_stc31.mdl", new Vector3(-152.61f, 10.80f, -305.11f), new Vector3(1.00f, 0.00f, 1.00f), false, 0.5426f),   // -> m5f2_q1_stc30, set square to its street
                     new Nudge("m5f2_q1_stc34.mdl", new Vector3(-99.61f, 10.80f, -370.37f), new Vector3(22.00f, 0.00f, 16.00f), false, 5.3118f),   // -> m5f2_q1_stc30, set square to its street
-                    new Nudge("m5f2_q1_stc31.mdl", new Vector3(237.10f, 10.61f, -243.47f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.4077f),   // -> m5f2_q1_stc30, set square to its street
-                    new Nudge("m5f2_q1_stc34.mdl", new Vector3(167.80f, 10.80f, -185.58f), new Vector3(-20.00f, 0.00f, 18.00f), false, 0.2200f),   // -> m5f2_q1_stc30, set square to its street
-                    new Nudge("m5f2_q1_stc34.mdl", new Vector3(233.29f, 10.63f, -300.17f), new Vector3(-26.00f, 0.00f, -22.00f), false, 0.5392f),   // -> m5f2_q1_stc30, set square to its street
+                    new Nudge("m5f2_q1_stc31.mdl", new Vector3(237.10f, 10.61f, -243.47f), new Vector3(0.00f, 0.19f, 0.00f), false, 0.4077f),   // -> m5f2_q1_stc30, set square to its street
+                    new Nudge("m5f2_q1_stc34.mdl", new Vector3(167.80f, 10.80f, -185.58f), new Vector3(-9.00f, 0.00f, 26.00f), false, 0.2200f),   // -> m5f2_q1_stc30, set square to its street
+                    new Nudge("m5f2_q1_stc34.mdl", new Vector3(233.29f, 10.63f, -300.17f), new Vector3(-26.00f, 0.09f, -22.00f), false, 0.5392f),   // -> m5f2_q1_stc30, set square to its street
                     new Nudge("m5f2_q1_stc31.mdl", new Vector3(328.91f, 10.80f, -488.73f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc30, set square to its street
                     new Nudge("m5f2_q1_stc31.mdl", new Vector3(-153.67f, 10.80f, -717.68f), new Vector3(3.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc30, set square to its street
                     new Nudge("m5f2_q1_stc34.mdl", new Vector3(-215.35f, 10.80f, -496.12f), new Vector3(-32.00f, 0.00f, 22.00f), false, 0.0000f),   // -> m5f2_q1_stc30, set square to its street
-                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(21.75f, 9.69f, -263.79f), new Vector3(-5.38f, 0.00f, -4.48f), false, -0.1427f),   // -> n4e5_q1_stc07, set square to its street
-                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(216.43f, 10.77f, -232.04f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.2393f),   // -> n4e5_q1_stc07, set square to its street
+                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(21.75f, 9.69f, -263.79f), new Vector3(-18.38f, 1.11f, -37.48f), false, -0.1427f),   // -> n4e5_q1_stc07, set square to its street
+                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(216.43f, 10.77f, -232.04f), new Vector3(0.00f, 0.03f, 0.00f), false, -1.2393f),   // -> n4e5_q1_stc07, set square to its street
                     new Nudge("m5f2_q1_stc71.mdl", new Vector3(305.05f, 10.80f, -373.83f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.0952f),   // -> n4e5_q1_stc07, set square to its street
-                    new Nudge("m5f2_q1_stc72.mdl", new Vector3(382.44f, 10.76f, -698.15f), new Vector3(0.00f, 0.00f, 0.00f), false, 6.2832f),   // -> n4e5_q1_stc07, set square to its street
+                    new Nudge("m5f2_q1_stc72.mdl", new Vector3(382.44f, 10.76f, -698.15f), new Vector3(0.00f, -0.00f, 0.00f), false, 6.2832f),   // -> n4e5_q1_stc07, set square to its street
                     new Nudge("m5f2_q1_stc61.mdl", new Vector3(-21.00f, 10.80f, -198.03f), new Vector3(4.14f, 0.00f, -13.18f), false, -0.2022f),   // -> m5f2_q1_stc60, set square to its street
-                    new Nudge("m5f2_q1_stc61.mdl", new Vector3(327.49f, 10.80f, -608.77f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc60, set square to its street
+                    new Nudge("m5f2_q1_stc61.mdl", new Vector3(327.49f, 10.80f, -608.77f), new Vector3(0.00f, 0.00f, 7.00f), false, 1.5708f),   // -> m5f2_q1_stc60, set square to its street
                     new Nudge("m5f2_q1_stc61.mdl", new Vector3(301.38f, 45.69f, -820.01f), new Vector3(15.00f, 0.51f, 0.00f), false, 0.0415f),   // -> m5f2_q1_stc60, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-67.43f, 10.82f, -161.89f), new Vector3(-11.00f, 0.00f, 11.00f), false, 2.7666f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-131.95f, 9.80f, -284.22f), new Vector3(2.00f, 0.00f, -3.00f), false, -2.3562f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(3.04f, 10.91f, -264.82f), new Vector3(9.00f, 0.00f, 16.00f), false, 1.1186f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-131.95f, 9.80f, -284.22f), new Vector3(2.00f, 1.00f, -3.00f), false, -2.3562f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc11.mdl", new Vector3(-117.91f, 10.80f, -368.70f), new Vector3(-8.00f, 0.00f, 4.00f), false, 2.0907f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(170.61f, 10.44f, -140.94f), new Vector3(0.00f, 0.00f, 0.00f), false, -2.1240f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(166.01f, 10.80f, -100.56f), new Vector3(-7.00f, 0.00f, 2.00f), false, -1.4055f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc12.mdl", new Vector3(279.29f, 10.80f, -243.72f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.5142f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(302.62f, 10.80f, -244.39f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.7854f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.3661f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(213.44f, 11.02f, -309.57f), new Vector3(-24.00f, 0.00f, 0.00f), false, 0.3399f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(298.90f, 10.80f, -354.48f), new Vector3(-1.00f, 0.00f, 2.00f), false, 0.9825f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.4163f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc13.mdl", new Vector3(404.35f, 10.76f, -714.11f), new Vector3(0.00f, 0.00f, 0.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc14.mdl", new Vector3(405.60f, 10.76f, -691.71f), new Vector3(0.00f, 0.00f, 5.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(302.62f, 10.80f, -244.39f), new Vector3(0.00f, -0.00f, 0.00f), false, -0.7854f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(213.44f, 11.02f, -309.57f), new Vector3(-24.00f, 0.12f, 0.00f), false, 0.3399f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(298.90f, 10.80f, -354.48f), new Vector3(-1.00f, -0.00f, 2.00f), false, 0.9825f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc13.mdl", new Vector3(404.35f, 10.76f, -714.11f), new Vector3(0.00f, -0.00f, 0.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc14.mdl", new Vector3(405.60f, 10.76f, -691.71f), new Vector3(0.00f, -0.00f, 5.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(299.89f, 10.80f, -602.18f), new Vector3(0.00f, 0.00f, 0.00f), false, 3.1416f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(306.55f, 10.80f, -615.70f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.0000f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc14.mdl", new Vector3(287.88f, 10.80f, -604.57f), new Vector3(-2.00f, 0.00f, 0.00f), false, 3.1416f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc12.mdl", new Vector3(316.78f, 10.80f, -498.97f), new Vector3(-3.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc13.mdl", new Vector3(212.26f, 10.73f, -643.01f), new Vector3(0.00f, 0.00f, 3.00f), false, 0.0000f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc13.mdl", new Vector3(212.26f, 10.73f, -643.01f), new Vector3(0.00f, 0.07f, 3.00f), false, 0.0000f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(129.26f, 10.80f, -633.51f), new Vector3(-2.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc14.mdl", new Vector3(103.86f, 10.80f, -653.72f), new Vector3(1.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(18.18f, 10.80f, -575.28f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(-22.63f, 10.80f, -708.66f), new Vector3(0.00f, 0.00f, 0.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc14.mdl", new Vector3(-23.38f, 10.80f, -686.25f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(-83.78f, 10.80f, -613.19f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc14.mdl", new Vector3(-98.54f, 10.80f, -616.89f), new Vector3(0.00f, 0.00f, -4.00f), false, 3.1416f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-328.57f, 10.80f, -706.01f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.5326f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(-171.70f, 10.80f, -495.93f), new Vector3(0.00f, 0.00f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-288.67f, 10.96f, -341.68f), new Vector3(0.00f, 0.00f, 0.00f), false, 3.1416f),   // -> m5f2_q1_stc10, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-174.39f, 10.79f, -516.55f), new Vector3(0.00f, 0.01f, -8.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc12.mdl", new Vector3(-211.62f, 10.80f, -538.86f), new Vector3(4.00f, 0.00f, 2.00f), false, 2.8814f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc13.mdl", new Vector3(-300.41f, 45.32f, -836.73f), new Vector3(6.00f, 0.88f, 0.00f), false, 4.7124f),   // -> m5f2_q1_stc10, set square to its street
                     new Nudge("m5f2_q1_stc14.mdl", new Vector3(-236.59f, 46.68f, -802.47f), new Vector3(0.00f, -0.48f, -2.00f), false, 6.2832f),   // -> m5f2_q1_stc10, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-67.43f, 9.82f, -161.88f), new Vector3(4.00f, 0.00f, 0.00f), false, 2.7768f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(3.04f, 10.91f, -264.82f), new Vector3(15.00f, 0.00f, 1.00f), false, 1.1186f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(170.61f, 10.44f, -140.94f), new Vector3(-10.00f, 0.00f, 6.00f), false, -2.1240f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.9369f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 1.00f), false, 1.1545f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(435.08f, 10.80f, -325.09f), new Vector3(0.00f, 0.00f, -20.00f), false, 0.0000f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(306.55f, 11.03f, -615.70f), new Vector3(2.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, -2.00f), false, 3.1416f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-328.57f, 10.80f, -706.01f), new Vector3(0.00f, 0.00f, -2.00f), false, 3.1798f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-288.67f, 10.96f, -341.68f), new Vector3(0.00f, 0.00f, 0.00f), false, 1.5708f),   // -> m5f2_q1_stc25, set square to its street
-                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-171.70f, 11.62f, -495.93f), new Vector3(0.00f, 0.00f, 0.00f), false, 3.1416f),   // -> m5f2_q1_stc25, set square to its street
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-67.43f, 10.82f, -161.89f), Vector3.Zero, true),   // -> m5f2_q1_stc10: no clean spot in its block
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-67.43f, 10.78f, -161.89f), Vector3.Zero, true),   // -> m5f2_q1_stc20: no clean spot in its block
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-67.43f, 9.82f, -161.88f), Vector3.Zero, true),   // -> m5f2_q1_stc25: no clean spot in its block
+                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(11.87f, 10.70f, -297.13f), Vector3.Zero, true),   // -> n4e5_q1_stc04: no clean spot in its block
                     new Nudge("m5f2_q1_stc42.mdl", new Vector3(255.44f, 56.06f, -817.75f), Vector3.Zero, true),   // -> n4e5_q1_stc04: no clean spot in its block
-                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(3.04f, 10.91f, -264.82f), Vector3.Zero, true),   // -> m5f2_q1_stc20: no clean spot in its block
-                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(28.84f, 10.52f, -188.17f), new Vector3(11.58f, 0f, 21.02f), false),   // -> n4e5_q1_stc07, pushed 24 m off Alta Strata
-                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(-33.88f, 10.80f, -115.92f), new Vector3(15.39f, 0f, 18.42f), false),   // -> m5f2_q1_stc10, pushed 24 m off Alta Strata
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-176.80f, 10.68f, -136.91f), new Vector3(0.00f, 0.66f, 0.00f), false, -0.5695f),   // -> m5f2_q1_stc20, on the ground
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-22.32f, 10.46f, -289.72f), new Vector3(0.00f, 0.34f, 0.00f), false, 1.0899f),   // -> m5f2_q1_stc20, on the ground
+                    new Nudge("m5f2_q1_stc71.mdl", new Vector3(28.84f, 10.52f, -188.17f), new Vector3(11.58f, 0.28f, 21.02f), false, 3.0066f),   // -> n4e5_q1_stc07, off the road
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(-33.88f, 10.80f, -115.92f), new Vector3(15.39f, 0.00f, 18.42f), false, -0.2585f),   // -> m5f2_q1_stc10, off the road
+                    // b347 (user: "found a floating building ... and a floating door next to it"): relayout sampled the ground at the pivot, but this
+                    // row house (x1.3) is modelled ~40 m off its origin; the pivot sits on a mound (13.1). Ground under the footprint is 10.53-11.17.
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-317.09f, 9.72f, -190.65f), new Vector3(0.00f, 0.83f, 0.00f), false, -0.8579f),   // -> m5f2_q1_stc20, on the ground (footprint)
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(209.69f, 10.39f, -133.94f), new Vector3(0.00f, 0.41f, 0.00f), false, -1.2019f),   // -> m5f2_q1_stc20, on the ground
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(174.21f, 11.24f, -107.11f), new Vector3(0.00f, -0.44f, 0.00f), false, -2.9578f),   // -> m5f2_q1_stc20, on the ground
+                    new Nudge("m5f2_q1_stc12.mdl", new Vector3(106.80f, 10.21f, -237.61f), new Vector3(0.00f, 0.59f, 0.00f), false, 0.0589f),   // -> m5f2_q1_stc10, on the ground
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(115.38f, 10.20f, -294.21f), new Vector3(0.00f, 0.60f, 0.00f), false, -1.4051f),   // -> m5f2_q1_stc50, on the ground
+                    new Nudge("m5f2_q1_stc72.mdl", new Vector3(265.45f, 10.35f, -381.16f), new Vector3(0.00f, 0.45f, 0.00f), false, -0.6949f),   // -> n4e5_q1_stc07, on the ground
+                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(306.44f, 11.77f, -428.24f), new Vector3(0.00f, -0.97f, 0.00f), false, 0.0000f),   // -> n4e5_q1_stc04, on the ground
+                    new Nudge("m5f2_q1_stc13.mdl", new Vector3(406.03f, 9.01f, -254.00f), new Vector3(0.00f, 0.76f, 0.00f), false, 3.1200f),   // -> m5f2_q1_stc10, on the ground
+                    new Nudge("m5f2_q1_stc81.mdl", new Vector3(229.94f, 9.58f, -553.06f), new Vector3(0.00f, 1.22f, 0.00f), false, 0.0000f),   // -> n4e5_q1_stc08, on the ground
+                    new Nudge("m5f2_q1_stc42.mdl", new Vector3(-68.34f, 19.40f, -706.63f), new Vector3(0.00f, -8.60f, 0.00f), false, 3.1008f),   // -> n4e5_q1_stc04, on the ground
+                    new Nudge("m5f2_q1_stc72.mdl", new Vector3(51.86f, 10.80f, -548.88f), new Vector3(-1.97f, 0.00f, 0.33f), false, 1.5270f),   // -> n4e5_q1_stc07, off the road
+                    new Nudge("m5f2_q1_stc41.mdl", new Vector3(-146.41f, 11.60f, -417.27f), new Vector3(0.00f, -0.80f, 0.00f), false, 0.2569f),   // -> n4e5_q1_stc04, on the ground
+                    new Nudge("m5f2_q1_stc61.mdl", new Vector3(-241.08f, 10.28f, -497.05f), new Vector3(0.00f, 0.52f, 0.00f), false, -0.0425f),   // -> m5f2_q1_stc60, on the ground
+                    new Nudge("m5f2_q1_stc42.mdl", new Vector3(-244.63f, 23.93f, -341.60f), new Vector3(0.00f, -14.08f, 0.00f), false, 0.4425f),   // -> n4e5_q1_stc04, on the ground
+                    new Nudge("m5f2_q1_stc51.mdl", new Vector3(6.05f, 42.91f, -812.07f), new Vector3(0.00f, 3.29f, 0.00f), false, 1.6101f),   // -> m5f2_q1_stc50, on the ground
+                    new Nudge("m5f2_q1_stc61.mdl", new Vector3(179.42f, 45.69f, -816.23f), new Vector3(0.00f, 0.51f, 0.00f), false, 0.0226f),   // -> m5f2_q1_stc60, on the ground
+                    new Nudge("m5f2_q1_stc14.mdl", new Vector3(335.66f, 46.78f, -838.08f), new Vector3(0.00f, -0.58f, 0.00f), false, -2.8432f),   // -> m5f2_q1_stc10, on the ground
+                    new Nudge("m5f2_q1_stc14.mdl", new Vector3(234.10f, 45.19f, -842.64f), new Vector3(0.00f, 1.01f, 0.00f), false, 1.9180f),   // -> m5f2_q1_stc10, on the ground
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, 0.00f), false, 0.3864f),   // -> m5f2_q1_stc20, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, -0.00f), false, 0.3864f),   // -> m5f2_q1_stc25, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(182.13f, 10.80f, -258.82f), new Vector3(0.00f, 0.00f, -0.00f), false, 0.3864f),   // -> m5f2_q1_stc10, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.2664f),   // -> m5f2_q1_stc10, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.2664f),   // -> m5f2_q1_stc25, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(363.38f, 10.80f, -362.65f), new Vector3(0.00f, 0.00f, 0.00f), false, -0.2664f),   // -> m5f2_q1_stc20, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.5783f),   // -> m5f2_q1_stc10, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.5783f),   // -> m5f2_q1_stc25, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc22.mdl", new Vector3(-73.01f, 10.80f, -562.17f), new Vector3(0.00f, 0.00f, 0.00f), false, -1.5783f),   // -> m5f2_q1_stc20, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-328.57f, 10.80f, -706.01f), new Vector3(0.00f, 0.06f, 0.00f), false, -1.5795f),   // -> m5f2_q1_stc10, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-328.57f, 10.80f, -706.01f), new Vector3(0.00f, 0.06f, 0.00f), false, -1.5795f),   // -> m5f2_q1_stc25, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-328.57f, 10.73f, -706.01f), new Vector3(0.00f, 0.13f, 0.00f), false, -1.5795f),   // -> m5f2_q1_stc20, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc11.mdl", new Vector3(-288.67f, 10.96f, -341.68f), new Vector3(0.00f, -0.16f, -0.00f), false, 2.9648f),   // -> m5f2_q1_stc10, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc21.mdl", new Vector3(-288.67f, 10.80f, -341.68f), new Vector3(0.00f, 0.00f, 0.00f), false, 2.9648f),   // -> m5f2_q1_stc20, pieces of one building on one origin
+                    new Nudge("m5f2_q1_stc26.mdl", new Vector3(-288.67f, 10.96f, -341.68f), new Vector3(0.00f, -0.16f, 0.00f), false, 2.9648f),   // -> m5f2_q1_stc25, pieces of one building on one origin
                     new Nudge("m5f2_q1_stc11.mdl", new Vector3(-46.30f, 10.80f, -123.44f), new Vector3(-19.87f, 0f, -23.79f), true),   // -> m5f2_q1_stc10, cleared (would need 31 m)
                     new Nudge("m5f2_q1_stc11.mdl", new Vector3(7.87f, 10.80f, -178.42f), new Vector3(43.83f, 0f, -65.72f), true),   // -> m5f2_q1_stc10, cleared (would need 79 m)
-                    new Nudge("m5f2_q1_stc72.mdl", new Vector3(51.86f, 10.80f, -548.88f), new Vector3(-1.97f, 0f, 0.33f), false),   // -> n4e5_q1_stc07, pushed 2 m off Alta Strata
+                    new Nudge("m5f2_q1_car00.mdl", new Vector3(47.37f, 31.87f, -144.86f), Vector3.Zero, true),   // rubble on a rebuilt roof, 21 m up
+                    new Nudge("m5f2_q1_hig14.mdl", new Vector3(33.20f, 9.60f, -334.90f), Vector3.Zero, true),   // b344: road pillar under no deck (42 m off)
+                    new Nudge("m5f2_q1_hig32.mdl", new Vector3(127.20f, 10.80f, -610.80f), Vector3.Zero, true),   // b344: road pillar under no deck (47 m off)
+                    new Nudge("m5f2_q1_hig12.mdl", new Vector3(139.30f, 9.50f, -619.00f), Vector3.Zero, true),   // b344: road pillar under no deck (60 m off)
+                    new Nudge("m5f2_q1_hig15.mdl", new Vector3(140.90f, 10.70f, -316.70f), Vector3.Zero, true),   // b344: road pillar under no deck (68 m off)
+                    new Nudge("m5f2_q1_hig26.mdl", new Vector3(109.40f, 14.50f, -197.60f), Vector3.Zero, true),   // b344: fallen slab outside the road corridor
                     new Nudge("m5f2_q1_hig10.mdl", new Vector3(-123.75f, 8.99f, -54.26f), Vector3.Zero, true),   // b340: fallen original pylon beside the rebuilt road
                     new Nudge("m5f2_q1_hig10.mdl", new Vector3(-280.81f, 14.28f, -17.48f), Vector3.Zero, true),   // b340: fallen original pylon beside the rebuilt road
                 })),
@@ -910,10 +1005,29 @@ public static class MapEdits
         var f = r.Fix!;
         string Coll(string path) { if (!collOf.TryGetValue(path, out var c)) collOf[path] = c = HomeCollision(data, path); return c; }
         void Hide(LgbFile.Instance x) { hides.Add(new[] { x.Id, x.LayerId & 0xFFFF, (uint)x.Type }); handled.Add(x.Id); }
+        int patched = 0;
         void Place(string path, Vector3 pos, Vector3 rot, Vector3 scale)
         {
             var c = Coll(path);
+            int host = props.Count;
             props.Add(new PropDto { Path = path, Pos = A(pos), Rot = A(rot), Scale = A(scale), Coll = c.Length > 0 ? c : null });
+            foreach (var pa in f.Patches ?? Array.Empty<Patch>())
+            {
+                if (!pa.Onto.Equals(path, StringComparison.OrdinalIgnoreCase)) continue;
+                var w = PcbFile.World(pa.Pos, pa.Rot, pa.Scale) * PcbFile.World(pos, rot, scale);
+                Matrix4x4.Decompose(w, out var sc, out var q, out var tr);
+                props.Add(new PropDto { Path = pa.Path, Pos = A(tr), Rot = A(Euler(Matrix4x4.CreateFromQuaternion(q))), Scale = A(sc), Parent = host });   // b350: rides on its host
+                patched++;
+            }
+        }
+
+        // b345: every BG part whose model matches HideRx, in any layer.
+        if (f.HideRx != null)
+        {
+            var hrx = new System.Text.RegularExpressions.Regex(f.HideRx, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            int n = 0;
+            foreach (var x in everything.Where(x => x.Type == 1 && hrx.IsMatch(FileName(x.Asset)))) { Hide(x); n++; }
+            log.Information($"[MapEdits] {r.Row}: {n} part(s) hidden level-wide ({f.HideRx})");
         }
         // b332: a box collider covering the model's LOD0 bounds at this transform (centre in world, half extents scaled).
         void BoxFor(string path, Vector3 pos, Vector3 rot, Vector3 scale)
@@ -1099,7 +1213,7 @@ public static class MapEdits
         // b342: instances hidden by id, whatever their type (CollisionBox walls are type 57).
         foreach (var id in f.HideIds ?? Array.Empty<uint>())
         {
-            var hit = everything.Where(x => x.Id == id).ToList();
+            var hit = everything.Concat(groups).Where(x => x.Id == id).ToList();   // b345: SharedGroups too
             if (hit.Count == 0) { log.Warning($"[MapEdits] {r.Row}: hide id {id} not in the level"); continue; }
             Hide(hit[0]); log.Information($"[MapEdits] {r.Row}: id {id} (type {hit[0].Type}, layer {hit[0].Layer}) hidden");
         }
@@ -1121,6 +1235,7 @@ public static class MapEdits
         }
         if (f.Drops != null) log.Information($"[MapEdits] {r.Row}: {dropped} hanging part(s) set down on the ground" + (missed > 0 ? $", {missed} not found" : ""));
 
+        if (patched > 0) log.Information($"[MapEdits] {r.Row}: {patched} patch prop(s) placed on their host models");
         foreach (var g in f.HideGroups ?? Array.Empty<string>())
         {
             int n = 0;
@@ -1297,7 +1412,41 @@ public static class MapEdits
         {
             Row = r.Row, Name = (place.Length > 0 ? place : seg) + " (" + r.Suffix + ")", Cutb = "", Quest = Quest,
             Bg = r.Level + "/level/" + seg, Tt = r.Tt, Hides = hides, Props = props, HidesFromCutb = false, ExactHides = true,
+            Lights = RestyleLights(r, level, log),
+            Vfx = RestyleVfx(r, log),
         };
+    }
+
+    // b348: Fixes.Effects; the origin is set so the effect's Anchor lands on At (same Euler convention as the props).
+    private static List<VfxDto>? RestyleVfx(Restyle r, IPluginLog log)
+    {
+        var adds = r.Fix?.Effects;
+        if (adds == null || adds.Length == 0) return null;
+        var list = new List<VfxDto>();
+        foreach (var e in adds)
+        {
+            var m = Matrix4x4.CreateRotationX(e.Rot.X) * Matrix4x4.CreateRotationY(e.Rot.Y) * Matrix4x4.CreateRotationZ(e.Rot.Z);
+            var origin = e.At - Vector3.Transform(e.Anchor * e.Scale, m);
+            list.Add(new VfxDto { Path = e.Path, Pos = A(origin), Rot = A(e.Rot), Scale = A(new Vector3(e.Scale)), Night = e.Night });
+            log.Information($"[MapEdits] {r.Row}: effect {FileName(e.Path)} at ({e.At.X:F1}, {e.At.Y:F1}, {e.At.Z:F1})" + (e.Night ? ", night only" : "") + $" ({e.Why})");
+        }
+        return list;
+    }
+
+    // b345: Fixes.Lights as copies of live level lights; the offset is taken from the source's placement in the level.
+    private static List<LightDto>? RestyleLights(Restyle r, List<LgbFile.Instance> level, IPluginLog log)
+    {
+        var adds = r.Fix?.Lights;
+        if (adds == null || adds.Length == 0) return null;
+        var list = new List<LightDto>();
+        foreach (var la in adds)
+        {
+            int i = level.FindIndex(x => x.Id == la.Source && x.Type == 3);
+            if (i < 0) { log.Warning($"[MapEdits] {r.Row}: light source {la.Source} not in the level ({la.Why})"); continue; }
+            list.Add(new LightDto { Source = la.Source, Offset = A(la.At - level[i].Pos), Rot = A(la.Rot), Power = la.Power, Night = la.Night, Reach = la.Reach });
+            log.Information($"[MapEdits] {r.Row}: light {la.Source} copied to ({la.At.X:F1}, {la.At.Y:F1}, {la.At.Z:F1})" + (la.Night ? ", night only" : "") + $" ({la.Why})");
+        }
+        return list.Count > 0 ? list : null;
     }
 
     // The collision mesh a model ships with in its own level (first placement that has one), "" if none.

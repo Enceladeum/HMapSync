@@ -103,7 +103,7 @@ The relay is a **message forwarder**. It takes what your game client sends and c
 
 - **It never sees anything you say.** Chat doesn't go through the relay at all. Not `/say`, not `/tell`, not party chat. None of it. There is no conversation on the server, ever
 - **It never sees what you sync.** Your position, animation, emotes, mount, minion, appearance settings: all of it is forwarded as sealed bytes. The server measures how *big* the message was and what *category* it was, i.e. movement, map weather change, without details - just the message type. It does not, and cannot, read what's inside
-- **It does write down that you were there.** Your character name appears in the server log when you join a room. That is the main thing it records about you personally. It's not possible to say who's where with who or even what maps they have loaded
+- **It does write down that you were there.** When you join a room, the server log records your character name, which relay key you used (its name, never the key itself) and your country (two letters, provided by Cloudflare; your IP address is not logged). That is what it records about you personally. It's not possible to say who's where with who or even what maps they have loaded
 
 ### Relay privacy
 
