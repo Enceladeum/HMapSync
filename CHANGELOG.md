@@ -5,6 +5,13 @@ All notable changes to HMapSync (HMS) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1.2] - 2026-12-06
+
+### Fixed
+
+- **A stranger could take a friend's place in the lobby.** When someone left your area (teleported away) and you moved on, HMS could list a random passer-by in their place. It now notices when a player has left and lists them again when they come back.
+- **Dungeon entrances and exits on HMS maps:** the shimmering entrance, exit and shortcut curtains, the boss-room barrier curtains, and the "Entrance" / "Exit" name and shield above them are hidden while a map is up, and come back when the session ends.
+
 ## [1.1.1.1] - 2026-12-04
 
 ### Fixed

@@ -64,6 +64,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
     private readonly WeatherDtrService weatherDtr;   // b225: optional server-info-bar readout of the displayed weather
     private readonly TrackDtrService trackDtr;       // b240: optional server-info-bar music readout (click → BGM picker)
     private readonly NpcVisibilityService npcVisibility;   // S328aa: host-authoritative NPC scene-cleanup
+    private readonly EntranceMarkerService entranceMarkers;   // b355 (Q-0063): entrance / exit / shortcut objects hidden on HMS maps
     private readonly NetStatsService netStats;   // S328ag: relay bandwidth instrumentation
     private readonly RelayHealthService relayHealth;   // background /health poll → relay traffic-light
     private readonly LocoDiagService locoDiag;   // S328ai: receiver-side locomotion diagnostic
@@ -174,6 +175,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
         moniker = new MonikerService(pluginInterface, log);   // S328x: Moniker nameplate integration (optional; inert if absent)
         hmsProvider = new HmsIpcProvider(pluginInterface, log, () => config.AccentColor);   // HMS→modules IPC (HMSync.* accent/version)
         npcVisibility = new NpcVisibilityService(objectTable, log);   // S328aa: NPC scene-cleanup (despawn / hide quest signs)
+        entranceMarkers = new EntranceMarkerService(objectTable, dataManager, log);   // b355 (Q-0063)
         stateCapture = new StateCaptureService(objectTable, framework, relay, detector, log);
         // (S328ag dirty-check toggle removed - change-detection is always on now.)
         locoDiag = new LocoDiagService(log);   // S328ai
@@ -382,6 +384,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
         mountHudDismount.Enable();
 
         relay.OnTransformReceived += stateApply.OnTransformReceived;
+        stateApply.OnPeerUnbound = idx => actorVisibility.DropPeer(idx);   // b356: a reused slot is not a member
         stateApply.OnPeerBound = idx => { actorVisibility.RegisterPeer(idx); zoneLoad.UnhidePreservedObject(idx); disguiseSync.OnPeerBound(idx); };   // S327/v0.7.335: show a puppet the moment it binds, clearing BOTH hide systems; FEAT-R2: apply any cached disguise
         // S328x: Moniker nameplate integration - capture the local chosen name into outgoing transforms, and apply a
         // peer's chosen name to their puppet. Both no-op if Moniker isn't installed (MonikerService.Available == false).
@@ -560,6 +563,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
         // first staircase on arrival). Turn it OFF + notify on ANY zone change - HMS-driven (/hms load)
         // or external (normal teleport / zone line). /hms stop|leave is handled in DoLeaveInternal.
         zoneLoad.ZoneWillChange += carpet.Disable;
+        zoneLoad.ZoneWillChange += entranceMarkers.Forget;   // b355: the objects go with the map; never restore into reused indices
         zoneLoad.ZoneWillChange += lightsOut.ClearForZoneChange;   // b213: lights-out/VFX toggles never carry across a map load/change/cutscene
         zoneLoad.ZoneWillChange += dressing.OnZoneWillChange;      // b260: tear the dressing down BEFORE the scene unloads; promote an armed one
 
@@ -896,8 +900,10 @@ public sealed class HMSyncPlugin : IDalamudPlugin
             wasLoggedIn = loggedIn;
         }
 
+        stateApply.ValidateBindings();   // b356: lobby too (stateApply's own frame handler runs only in a session)
         actorVisibility.Update();
         npcVisibility.Update();   // S328aa: persistent NPC re-scan (NPCs stream in by proximity like furniture)
+        if (zoneLoad.IsZoneLoaded) entranceMarkers.Update();   // b355 (Q-0063): HMS-loaded maps only
 
         // v0.7.352: apply/clear baked collision patches for the active cutscene stage (o1e1 observation deck, etc.).
         // Idempotent - creates the colliders once when the stage becomes active, drops them when it changes to null or
@@ -2477,6 +2483,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
         config.MapHideQuestSigns = false;   // S328aa
         config.MapHiddenNpcDataIds.Clear();  // NB-20: reset the effective granular cache (durable per-map store is kept)
         npcVisibility.Stop();               // S328aa: restore all NPCs on session end
+        entranceMarkers.Stop();             // b355: entrance / exit objects back as they were
         config.Save();
         packetFilter.PassSayChat = false;    // S328i: stop passing spatial-chat packets once the session ends
         packetFilter.PassSayChatOut = false; // S328k: stop passing outbound chat once the session ends
@@ -5447,6 +5454,7 @@ public sealed class HMSyncPlugin : IDalamudPlugin
         try { trackDtr.Dispose(); } catch { }    // b240: remove the server-info-bar music entry
         try { hdm.Dispose(); } catch { }            // FEAT-R2: unsubscribe HDM IPC event gates
         npcVisibility.Dispose();   // S328aa
+        entranceMarkers.Dispose();   // b355
         relay.Dispose();
 
         log.Information("[HMSync] Plugin unloaded");

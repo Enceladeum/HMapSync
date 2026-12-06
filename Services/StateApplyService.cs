@@ -155,6 +155,8 @@ public class StateApplyService : IDisposable
     // wires this to actorVisibility.RegisterPeer so a freshly-bound puppet becomes visible immediately - binding now
     // happens continuously (transform-stream-driven), not just at join, so visibility must be registered at bind time.
     public Action<ushort>? OnPeerBound { get; set; }
+    /// <summary>b356: a bound peer's slot no longer holds them (they left render range and the slot was reused).</summary>
+    public Action<ushort>? OnPeerUnbound { get; set; }
     // S328x: apply a peer's chosen nameplate name to their puppet (objectIndex, name, hideFc). Wired to MonikerService
     // by the plugin; null if Moniker isn't present (then the call is simply skipped).
     public Action<ushort, string, bool, bool, bool, bool, bool>? ApplyMonikerName { get; set; }   // (objIdx, name, hideFc, hideName, hideTitle, hideStatus, forceRedraw)
@@ -1354,8 +1356,33 @@ public class StateApplyService : IDisposable
 
     private int resolveThrottle;
 
+    // b356 (DM: "my friend got replaced with a random person in hms lobby ... hms grabbed into a lobby some random passerby"):
+    // a binding is an object-table SLOT, and slots are reused. When a bound peer leaves render range (teleports away) their
+    // character despawns and the game hands the slot to whoever streams in next: the participants list then showed that
+    // stranger's name / world / FC, the say filter and the visibility service treated them as a member, and in a session the
+    // apply loop below would have driven them. Every frame, lobby or session: a bound slot must still hold a player with the
+    // peer's ContentId, or the peer is unbound (the resolve loop re-binds them when they come back into range).
+    public unsafe void ValidateBindings()
+    {
+        foreach (var (_, info) in peerInfos)
+        {
+            if (!info.ObjectIndex.HasValue || info.ContentId == 0) continue;
+            var idx = info.ObjectIndex.Value;
+            var obj = objectTable[(int)idx];
+            if (obj is Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter && obj.Address != nint.Zero
+                && ((Character*)obj.Address)->ContentId == info.ContentId)
+                continue;
+            info.ObjectIndex = null;
+            info.EntityId = 0;
+            log.Information("[HMSync] Peer " + info.CharacterName + " left render range: slot " + idx + " " +
+                (obj == null ? "is empty" : "now holds someone else") + ", unbound until they are back in range");
+            OnPeerUnbound?.Invoke(idx);
+        }
+    }
+
     private unsafe void OnFrameworkUpdate(IFramework fw)
     {
+        ValidateBindings();   // b356: before anything reads a slot, lobby included
         if (!active) return;
 
         resolveThrottle++;

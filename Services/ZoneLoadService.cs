@@ -1713,8 +1713,10 @@ public unsafe class ZoneLoadService : IDisposable
     private bool barrierSuppressArmed;
     private int barrierSuppressFrames;
     private uint barrierPassTerritory;
+    private readonly HashSet<string> vfxHideLogged = new();   // b355: effect files already reported hidden on this map
     private void ArmBarrierSuppress(uint territoryId)
     {
+        if (territoryId != barrierPassTerritory) vfxHideLogged.Clear();
         barrierPassTerritory = territoryId;
         barrierSuppressFrames = 1800; // ~30s backstop - dungeon collision streams in well after the zone-load event
         if (!barrierSuppressArmed) { barrierSuppressArmed = true; framework.Update += PollBarrierSuppress; }
@@ -4898,7 +4900,14 @@ public unsafe class ZoneLoadService : IDisposable
     // InstanceType.Vfx only ever yields .avfx paths).
     //   "dext"   - dungeon exit/entry purple curtain
     //   "eext_y" - the eext_y* family, every HMS-loaded map
-    private static readonly string[] VfxHideAllMaps = { "dext", "eext_y" };
+    //   "warp_y" - b355 (Q-0063): the entrance / exit / shortcut curtains (b0263_warp_y "entrance" x170, b0005_warp_y "exit",
+    //              b0144_warp_y "shortcut"). They are effects inside the event objects' own prefabs (EObj -> ExportedSG), not
+    //              in the level's lgb, and they register in InstancesByType[Vfx] like level effects. Narrow on purpose: real
+    //              teleport pads ("pylon / beacon of passage", b0943warp1wo ...) end in other suffixes and are kept.
+    //   "bext_y" - b355: the boss-room barrier curtains (b0094_bext_y, b0249_bext_y; nameless EObjs). Their purple Line
+    //              light (131,112,255) is already blacked by the b246 pass.
+    // None of these prefabs carries a light of its own (sweep 2026-12-05): any glow is the effect's own, gone with it.
+    private static readonly string[] VfxHideAllMaps = { "dext", "eext_y", "warp_y", "bext_y" };
 
     // Map-specific VFX patterns for the CURRENT territory (empty if the map has none). Keeps HideBarrierVfx generic.
     private string[] MapSpecificVfxPatterns(uint territory) => territory switch
@@ -5465,7 +5474,14 @@ public unsafe class ZoneLoadService : IDisposable
                     foreach (var mk in mapPatterns) if (path.Contains(mk)) { match = true; break; }
                 if (!match) continue;
                 var gfx = inst->GetGraphics();
-                if (gfx != null) { ((DrawObject*)gfx)->IsVisible = false; hid++; }
+                if (gfx != null)
+                {
+                    // b355 (Q-0063): one line per effect file per map the first time we hide it, so "is the pass reaching
+                    // this map" is a log search, not a guess.
+                    if (((DrawObject*)gfx)->IsVisible && vfxHideLogged.Add(path))
+                        log.Information("[HMSync] [VFX-HIDE] " + barrierPassTerritory + ": hid " + path[(path.LastIndexOf('/') + 1)..]);
+                    ((DrawObject*)gfx)->IsVisible = false; hid++;
+                }
             }
         }
         SuppressBarrierLineLights();   // b246: black out the surviving purple Line-light glows (curtain + barrier), all dungeons

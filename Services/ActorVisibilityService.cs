@@ -181,6 +181,13 @@ public unsafe class ActorVisibilityService : IDisposable
     }
 
     /// <summary>
+    /// b356: the peer's slot was reused by someone else (they left render range). Forget the slot as a member without
+    /// touching whoever is in it now: the persistent scan treats it like any other player (hidden in a session, left
+    /// alone in the lobby).
+    /// </summary>
+    public void DropPeer(ushort objectIndex) => peerIndices.Remove(objectIndex);
+
+    /// <summary>
     /// Unregister a peer. Hide them again.
     /// </summary>
     public void UnregisterPeer(ushort objectIndex)
