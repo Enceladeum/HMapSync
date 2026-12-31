@@ -126,6 +126,8 @@ public unsafe class PacketFilterService : IDisposable
         hbLayoutWarned = false;
         hbVerified = false; hbVerifyFails = 0; hbLayoutBroken = false;   // b329: verify afresh each session
         UpdatePlayerPose(pos);
+        chatPin.ClearPlayer();   // b369: nothing of an earlier session; the next frame fills it
+        chatNotChatInARow = 0; chatNotChatTold = false;
         log.Information(pos.HasValue
             ? $"[HMSync] [HB-PIN] heartbeat position pinned to ({hbPinPos.X:F2}, {hbPinPos.Y:F2}, {hbPinPos.Z:F2}) heading {hbPinRot:F2}."
             : "[HMSync] [HB-PIN] no local player at session start; heartbeat position cannot be pinned.");
@@ -150,6 +152,46 @@ public unsafe class PacketFilterService : IDisposable
     public void UpdatePlayerPose(System.Numerics.Vector3? pos)
     {
         lock (poseLock) { livePosValid = pos.HasValue; if (pos.HasValue) livePos = pos.Value; }
+    }
+
+    // ── b369: outgoing chat position pin ──
+    // /say, /yell, /shout and /em share one outbound opcode, and each line carries the speaker's position and heading (see
+    // ChatPositionPin). Until b368 the passthrough sent it unchanged, so the server got the virtual-map position. Now the
+    // same start position as in the heartbeat is written over it, or the line is held back and the player is told.
+    private readonly ChatPositionPin chatPin = new();
+    private int chatNotChatInARow;
+    private bool chatNotChatTold;
+
+    /// <summary>Called every frame by the plugin while the filter is active: who and where the player is, for the chat pin.</summary>
+    public void UpdateChatPlayer(uint entity, System.Numerics.Vector3 pos, float heading) => chatPin.SetPlayer(entity, pos, heading);
+    public void ClearChatPlayer() => chatPin.ClearPlayer();
+
+    /// <summary>True if the outgoing line now holds the real position and may leave.</summary>
+    private bool PinChatPosition(nint pkt)
+    {
+        var result = chatPin.Pin(pkt, hbPinSet ? hbPinPos : null, hbPinRot, out string why);
+        if (result != ChatPositionPin.Result.NotChat) chatNotChatInARow = 0;
+        if (result == ChatPositionPin.Result.Pinned) return true;
+
+        if (result == ChatPositionPin.Result.NotChat)
+        {
+            // The opcode belongs to something else, or a patch changed the packet. It can come many times a second: say it
+            // once, and after a run of them shut the passthrough like the inbound validator does.
+            if (!chatNotChatTold)
+            {
+                chatNotChatTold = true;
+                log.Warning("[HMSync] [DRIFT] outgoing /say packet not recognised: " + why + ". Held back.");
+                NotifyChat?.Invoke("HMS: a chat line was not sent, because the game's chat packet has changed. Friends can't hear you on this map until /say is learned again (Config tab).");
+            }
+            if (++chatNotChatInARow == DriftFailureThreshold) OnDriftDetected?.Invoke();
+            return false;
+        }
+
+        log.Warning("[HMSync] [CHAT-PIN] a chat line was held back: " + why + ".");
+        NotifyChat?.Invoke(result == ChatPositionPin.Result.OtherKind
+            ? "HMS: that line was not sent. Only /say, /yell, /shout and /em can leave an HMS map this way."
+            : "HMS: that line was not sent, because your map position could not be hidden in it. Stand still, turn a little and say it again.");
+        return false;
     }
 
     private void ReportHeartbeatLayoutBroken(string why)
@@ -309,7 +351,8 @@ public unsafe class PacketFilterService : IDisposable
             // Say passthrough (outbound): let the sender's spatial-chat submission reach the server so it delivers /say
             // to co-located peers. Safe + on-model: "idle and chatting" is exactly the cover profile (only chat +
             // heartbeat cross to the server). Without this, the sender's /say never leaves and no peer can hear it.
-            if (PassSayChatOut && SayChatOutOpcodes.Contains(opcode))
+            // b369: only with the real position in it. A line that can't be pinned stays here.
+            if (PassSayChatOut && SayChatOutOpcodes.Contains(opcode) && PinChatPosition(a2))
                 return sendHook!.Original(a1, a2, a3, a4);
 
             return 1; // suppress

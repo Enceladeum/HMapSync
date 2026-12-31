@@ -5,6 +5,16 @@ All notable changes to HMapSync (HMS) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1.3] - 2026-12-31
+
+### Fixed
+
+- **What you say with /say, /yell, /shout and /em on a map no longer tells the game server where you stand on it.** Each line now carries your real position from the start of the session. A line HMS cannot be sure of is held back, and chat tells you so.
+
+### Known issue
+
+- **Do not use `<pos>` or `<flag>` in any chat channel while on an HMS map.** The game fills in the map link itself, so it can name the map you are on. A fix is coming.
+
 ## [1.1.1.2] - 2026-12-06
 
 ### Fixed

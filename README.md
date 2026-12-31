@@ -95,7 +95,7 @@ Face control bar
 ### Chat
 - Chat passthrough between session members after a short opcode set up via config menu
 - Proximity-based `/say` and `/yell`, just like in-game
-- Party, alliance and FC chats will always work behind firewall - no opcode set up required
+- Party and FC chats always work behind the firewall, no opcode set up required. Alliance chat can share its opcode with /say on some worlds; on an HMS map those lines are held back
 
 ### RMS - Relay MapSync
 
